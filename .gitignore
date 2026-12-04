@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv/
+.pytest_cache/
+
+# Тяжёлое и локальное: видео, веса, результаты прогонов
+data/
+weights/
+runs/
+*.mp4
+*.sqlite
+
+# Секреты и локальные настройки
+.env
+.claude/settings.local.json
