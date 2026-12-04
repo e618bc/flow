@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -67,6 +68,7 @@ class Track:
     points: list[TrackPoint] = field(default_factory=list)
     raw_ids: list[int] = field(default_factory=list)
     stitch_gaps: list[float] = field(default_factory=list)  # длительности сшитых разрывов, с
+    objects: Counter = field(default_factory=Counter)  # в скольких кадрах рядом был объект (велосипед, зонт…)
 
     @property
     def first(self) -> TrackPoint:

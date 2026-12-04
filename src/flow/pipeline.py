@@ -19,6 +19,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from flow.attributes import associate, summarize
 from flow.detection import COCO_CLASSES, PERSON, Detector
 from flow.sources import read_frames
 from flow.tracking import PersonTracker, StitchConfig, Track, TrackerConfig, at_edge
@@ -60,6 +61,7 @@ def track_record(tr: Track, width: int, height: int, margin: float) -> dict:
         "stitches": len(tr.stitch_gaps),
         "stitch_gaps_s": [round(g, 2) for g in tr.stitch_gaps],
         "mean_conf": round(float(np.mean([p.conf for p in tr.points])), 3),
+        **summarize(tr.objects, len(tr.points)),
         "appear": point(first),
         "disappear": point(last),
         # путь: время, ступни (x, y) и высота рамки — всё в долях кадра
@@ -127,6 +129,9 @@ def run(cfg: RunConfig) -> dict:
         t_detect += time.perf_counter() - t0
         det_log.add(frame.index, frame.t, dets)
         done = tracker.update(frame.t, dets.select(dets.cls == PERSON))
+        visible = {tid: tr.last for tid, tr in tracker.active.items() if tr.last.t == frame.t}
+        for tid, labels in associate(visible, dets).items():
+            tracker.active[tid].objects.update(labels)
         emit(done)
         if overlay is not None:
             overlay.finished(done)
