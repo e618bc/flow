@@ -10,6 +10,30 @@
 - Описываем потоки и места, а не людей. Выводы о потребностях города — гипотезы для проверки службами.
 - Наружу уходят только агрегаты: числа по зонам, ячейкам и интервалам времени.
 
+## Запуск
+
+### Windows (с видеокартой NVIDIA или без)
+
+1. Установить [uv](https://docs.astral.sh/uv/) — он сам поставит Python и всё остальное. В PowerShell:
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+   Закрыть и снова открыть PowerShell.
+2. Скачать проект (`git clone https://github.com/e618bc/flow` или ZIP с GitHub) и перейти в его папку.
+3. Поставить окружение: `uv sync`. В первый раз скачивается около 3–4 ГБ (PyTorch с CUDA). Для видеокарт RTX 50-й серии нужен драйвер NVIDIA версии 570 или новее.
+4. Обработать видео и сделать страницу проверки:
+   ```powershell
+   uv run flow run C:\путь\к\видео.mp4 --out runs\test --render
+   uv run flow review runs\test
+   ```
+   Открыть `runs\test\review.html` в браузере, `runs\test\overlay.mp4` — видео с наложением.
+
+Веса нейросетей скачиваются сами при первом запуске. Видеокарта NVIDIA используется автоматически, если есть; иначе считается на процессоре через OpenVINO.
+
+### Linux
+
+То же самое: `uv sync`, затем `uv run flow run …`. На Linux ставится PyTorch для процессора, детектор работает через OpenVINO.
+
 ## Данные
 
 Видео в репозиторий не входят. Откуда они взяты и как их скачать — [docs/data.md](docs/data.md).
