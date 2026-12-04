@@ -18,6 +18,7 @@ import base64
 import gc
 import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -254,7 +255,26 @@ class Segmenter:
             return seg.argmax(0).numpy().astype(np.uint8)
 
 
-def run_models(model_names: list[str], inputs: list[dict], out_dir: Path, results: dict) -> None:
+def mask_stats(scene: np.ndarray, raw: np.ndarray, labels: list[str]) -> tuple[dict, dict]:
+    """Доли пикселей по классам сцены и самые частые исходные классы модели."""
+    counts = np.bincount(scene.ravel(), minlength=len(SCENE_CLASSES)) / scene.size
+    raw_counts = np.bincount(raw.ravel(), minlength=len(labels)) / raw.size
+    top = np.argsort(raw_counts)[::-1][:8]
+    shares = {c[0]: round(float(v), 4) for c, v in zip(SCENE_CLASSES, counts)}
+    raw_top = {labels[i]: round(float(raw_counts[i]), 4) for i in top if raw_counts[i] > 0.005}
+    return shares, raw_top
+
+
+def finish_entry(entry: dict) -> dict:
+    times = list(entry["times_s"].values())
+    if times:
+        entry["time_median_s"] = round(float(np.median(times)), 2)
+        entry["time_min_s"] = round(min(times), 2)
+        entry["time_max_s"] = round(max(times), 2)
+    return entry
+
+
+def run_models(model_names: list[str], inputs: list[dict], out_dir: Path, results: dict, results_path: Path) -> None:
     import torch
 
     torch.set_num_threads(NUM_THREADS)
@@ -279,21 +299,51 @@ def run_models(model_names: list[str], inputs: list[dict], out_dir: Path, result
             scene = seg.lut[raw]
             Image.fromarray(raw).save(mask_dir / f"{item['id']}_raw.png")
             Image.fromarray(scene).save(mask_dir / f"{item['id']}_scene.png")
-            counts = np.bincount(scene.ravel(), minlength=len(SCENE_CLASSES)) / scene.size
-            raw_counts = np.bincount(raw.ravel(), minlength=len(seg.labels)) / raw.size
-            top = np.argsort(raw_counts)[::-1][:8]
             entry["times_s"][item["id"]] = round(dt, 2)
-            entry["shares"][item["id"]] = {c[0]: round(float(v), 4) for c, v in zip(SCENE_CLASSES, counts)}
-            entry["raw_top"][item["id"]] = {seg.labels[i]: round(float(raw_counts[i]), 4)
-                                            for i in top if raw_counts[i] > 0.005}
+            entry["shares"][item["id"]], entry["raw_top"][item["id"]] = mask_stats(scene, raw, seg.labels)
             log(f"  {name} {item['id']}: {dt:.1f} с")
-        times = list(entry["times_s"].values())
-        entry["time_median_s"] = round(float(np.median(times)), 2)
-        entry["time_min_s"] = round(min(times), 2)
-        entry["time_max_s"] = round(max(times), 2)
-        results["models"][name] = entry
+        # Средняя загрузка процессора за минуту: если другие задачи занимали ядра, замер времени завышен.
+        entry["loadavg_1m"] = round(os.getloadavg()[0], 1) if hasattr(os, "getloadavg") else None
+        results["models"][name] = finish_entry(entry)
+        # Сохраняем после каждой модели, чтобы падение на следующей не стёрло замеры.
+        results_path.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
         del seg
         gc.collect()
+
+
+def recover_from_masks(name: str, inputs: list[dict], out_dir: Path) -> dict | None:
+    """Собирает запись модели по готовым маскам и строкам времени из run.log (без запуска модели).
+
+    Нужно, если прогон упал после того, как маски модели уже записаны, а results.json — ещё нет.
+    """
+    import re
+
+    from transformers import AutoConfig
+
+    spec = MODELS[name]
+    mask_dir = out_dir / "masks" / name
+    if not all((mask_dir / f"{item['id']}_scene.png").exists() for item in inputs):
+        return None
+    labels_map = AutoConfig.from_pretrained(spec["repo"]).id2label
+    labels = [labels_map[i].strip() for i in range(len(labels_map))]
+    times = {}
+    log_path = out_dir / "run.log"
+    if log_path.exists():
+        pattern = re.compile(rf"^\S+\s+{name} (\S+): ([\d.]+) с$")
+        for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = pattern.match(line)
+            if m:
+                times[m.group(1)] = float(m.group(2))  # последний прогон перекрывает предыдущие
+    entry = {"title": spec["title"], "repo": spec["repo"], "short_side": spec["short_side"],
+             "load_s": None, "loadavg_1m": None, "times_s": {}, "shares": {}, "raw_top": {},
+             "recovered_from": "masks + run.log"}
+    for item in inputs:
+        scene = np.asarray(Image.open(mask_dir / f"{item['id']}_scene.png"))
+        raw = np.asarray(Image.open(mask_dir / f"{item['id']}_raw.png"))
+        entry["shares"][item["id"]], entry["raw_top"][item["id"]] = mask_stats(scene, raw, labels)
+        if item["id"] in times:
+            entry["times_s"][item["id"]] = times[item["id"]]
+    return finish_entry(entry)
 
 
 # ---------------------------------------------------------------- наложения и отчёт
@@ -351,7 +401,7 @@ def render_all(model_names: list[str], inputs: list[dict], out_dir: Path, report
             render_overlay(img, scene).save(ov_dir / f"{item['id']}.jpg", quality=90)
             m = results["models"][name]
             cam["models"].append({
-                "name": name, "title": m["title"], "time_s": m["times_s"][item["id"]],
+                "name": name, "title": m["title"], "time_s": m["times_s"].get(item["id"]),
                 "shares": m["shares"][item["id"]], "raw_top": m["raw_top"][item["id"]],
                 # значения 0, 30, 60, ... — чтобы браузер не исказил индексы классов
                 "mask": png_data_uri((scene * 30).astype(np.uint8)),
@@ -378,7 +428,7 @@ main{padding:10px 14px}
 section{margin:0 0 28px;border-top:2px solid #444;padding-top:8px}
 section h2{font-size:16px;margin:4px 0}
 .why{color:#bbb}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:10px;margin-top:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px;margin-top:6px}
 figure{margin:0;background:#262626;padding:6px;border-radius:4px}
 figure.big{grid-column:1/-1}
 .stack{position:relative;cursor:zoom-in;line-height:0}
@@ -420,6 +470,7 @@ textarea{width:100%;height:120px;background:#333;color:#eee}
 const CLASSES = __CLASSES__;
 const CAMS = __CAMS__;
 const SUMMARY = __SUMMARY__;
+const TIME_NOTE = __TIME_NOTE__;
 const STORE = "flow002_votes_v1";
 const votes = JSON.parse(localStorage.getItem(STORE) || "{}");
 const enabled = CLASSES.map(c => c.name !== "other");
@@ -442,11 +493,11 @@ function buildLegend(){
 }
 
 function buildSummary(){
-  let h = "<table><tr><th>Модель</th><th>Время на кадр, с (медиана)</th><th>мин–макс</th><th>Загрузка, с</th><th>Входное разрешение (короткая сторона)</th><th>Совпадение с Mask2Former Swin-L (медиана по камерам)</th></tr>";
+  let h = "<table><tr><th>Модель</th><th>Время на кадр, с (медиана)</th><th>мин–макс</th><th>Загрузка, с</th><th>Входное разрешение (короткая сторона)</th><th>Средняя загрузка ЦП за 1 мин во время замера</th><th>Совпадение с Mask2Former Swin-L (медиана по камерам)</th></tr>";
   SUMMARY.forEach(m => {
-    h += `<tr><td>${esc(m.title)}</td><td>${m.time_median_s}</td><td>${m.time_min_s}–${m.time_max_s}</td><td>${m.load_s}</td><td>${m.short_side}</td><td>${m.agreement ?? "—"}</td></tr>`;
+    h += `<tr><td>${esc(m.title)}</td><td>${m.time_median_s ?? "—"}</td><td>${m.time_min_s ?? "—"}–${m.time_max_s ?? "—"}</td><td>${m.load_s ?? "—"}</td><td>${m.short_side}</td><td>${m.loadavg_1m ?? "—"}</td><td>${m.agreement ?? "—"}</td></tr>`;
   });
-  document.getElementById("summary").innerHTML = h + "</table>";
+  document.getElementById("summary").innerHTML = h + "</table>" + (TIME_NOTE ? `<p class="small">${esc(TIME_NOTE)}</p>` : "");
 }
 
 function shareBar(shares){
@@ -482,7 +533,7 @@ function makeFigure(cam, m){
   const key = cam.id + "|" + m.name;
   const v = votes[key] || "";
   const raw = Object.entries(m.raw_top).map(([k,x])=>`${k} ${(x*100).toFixed(0)}%`).join(", ");
-  cap.innerHTML = `<b>${esc(m.title)}</b> — ${m.time_s} с/кадр${shareBar(m.shares)}
+  cap.innerHTML = `<b>${esc(m.title)}</b> — ${m.time_s ?? "?"} с/кадр${shareBar(m.shares)}
     <div class="small">${esc(shareText(m.shares))}</div>
     <div class="small" title="Самые частые исходные классы модели">классы модели: ${esc(raw)}</div>
     <div class="vote ${v==="годится"?"yes":v==="нет"?"no":""}">
@@ -577,14 +628,16 @@ def write_html(path: Path, cams: list[dict], results: dict, model_names: list[st
         m = results["models"][name]
         agr = results["agreement"].get(name)
         summary.append({
-            "title": m["title"], "time_median_s": m["time_median_s"], "time_min_s": m["time_min_s"],
-            "time_max_s": m["time_max_s"], "load_s": m["load_s"], "short_side": m["short_side"],
+            "title": m["title"], "short_side": m["short_side"], "load_s": m.get("load_s"),
+            "time_median_s": m.get("time_median_s"), "time_min_s": m.get("time_min_s"),
+            "time_max_s": m.get("time_max_s"), "loadavg_1m": m.get("loadavg_1m"),
             "agreement": f"{np.median(list(agr.values())) * 100:.0f}%" if agr else None,
         })
     page = (HTML_TEMPLATE
             .replace("__CLASSES__", json.dumps(classes, ensure_ascii=False))
             .replace("__CAMS__", json.dumps(cams, ensure_ascii=False))
-            .replace("__SUMMARY__", json.dumps(summary, ensure_ascii=False)))
+            .replace("__SUMMARY__", json.dumps(summary, ensure_ascii=False))
+            .replace("__TIME_NOTE__", json.dumps(results.get("time_note"), ensure_ascii=False)))
     path.write_text(page, encoding="utf-8")
     log(f"отчёт: {path} ({path.stat().st_size / 1e6:.2f} МБ)")
 
@@ -601,6 +654,7 @@ def main() -> None:
     ap.add_argument("--models", nargs="+", default=list(MODELS), choices=list(MODELS))
     ap.add_argument("--cameras", nargs="+", default=None, help="id камер (по умолчанию все)")
     ap.add_argument("--render-only", action="store_true", help="не запускать модели, взять готовые маски и results.json")
+    ap.add_argument("--time-note", default=None, help="пояснение к замерам времени для отчёта (например, о фоновой нагрузке)")
     args = ap.parse_args()
 
     inputs_dir = args.out_dir / "inputs"
@@ -608,7 +662,8 @@ def main() -> None:
     cams = [c for c in CAMERAS if args.cameras is None or c["id"] in args.cameras]
     inputs = []
     for cam in cams:
-        if cam["source"] == "video_median" and not args.video.exists():
+        ready = (inputs_dir / f"{cam['id']}.jpg").exists()
+        if cam["source"] == "video_median" and not args.video.exists() and not ready:
             log(f"нет видео {args.video}, камеру {cam['id']} пропускаем")
             continue
         path, note = prepare_input(cam, args.data_root, args.video, inputs_dir)
@@ -621,10 +676,21 @@ def main() -> None:
     results["agreement"] = {}
     results["scene_classes"] = {n: label for n, label, _ in SCENE_CLASSES}
     results["mapping"] = {"ade20k": ADE_TO_SCENE, "cityscapes": CITYSCAPES_TO_SCENE}
+    if args.time_note is not None:
+        results["time_note"] = args.time_note
     if not args.render_only:
-        run_models(args.models, inputs, args.out_dir, results)
-        results_path.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
-    render_all(args.models, inputs, args.out_dir, args.report_dir, results)
+        run_models(args.models, inputs, args.out_dir, results, results_path)
+    models = []
+    for name in args.models:
+        if name not in results["models"]:
+            entry = recover_from_masks(name, inputs, args.out_dir)
+            if entry is None:
+                log(f"модель {name}: нет масок для всех камер, в отчёт не попадает")
+                continue
+            log(f"модель {name}: запись собрана по готовым маскам и run.log")
+            results["models"][name] = entry
+        models.append(name)
+    render_all(models, inputs, args.out_dir, args.report_dir, results)
     results_path.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     shutil.copy(results_path, args.report_dir / "results.json")
 
