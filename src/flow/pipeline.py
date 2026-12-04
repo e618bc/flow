@@ -33,6 +33,7 @@ class RunConfig:
     fps: float = 5.0
     weights: str = "weights/yolo11s.pt"
     imgsz: tuple[int, int] = (384, 640)
+    tiles: list[tuple[float, float, float, float]] = field(default_factory=list)
     start_s: float = 0.0
     duration_s: float | None = None
     start_wall: datetime | None = None
@@ -94,7 +95,7 @@ class _DetectionLog:
 
 def run(cfg: RunConfig) -> dict:
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
-    detector = Detector(cfg.weights, imgsz=cfg.imgsz)
+    detector = Detector(cfg.weights, imgsz=cfg.imgsz, tiles=cfg.tiles)
     det_log = _DetectionLog(cfg.out_dir / "detections.parquet")
     tracks_file = open(cfg.out_dir / "tracks.jsonl", "w", encoding="utf-8")
     tracker = overlay = None
@@ -149,6 +150,7 @@ def run(cfg: RunConfig) -> dict:
         "start_s": cfg.start_s,
         "frame_size": [width, height],
         "detector": detector.name,
+        "tiles": [list(t) for t in cfg.tiles],
         "device": detector.device,
         "fps": cfg.fps,
         "frames": n_frames,

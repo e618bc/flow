@@ -26,6 +26,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--start-wall", default=None, help="реальное время начала записи, 2026-12-04T15:00:27")
     p.add_argument("--render", action="store_true", help="записать overlay.mp4 для проверки")
     p.add_argument("--no-stitch", action="store_true", help="не сшивать оборванные треки")
+    p.add_argument("--max-gap", type=float, default=StitchConfig.max_gap_s,
+                   help="самый длинный сшиваемый разрыв, с (он же задержка выдачи трека)")
+    p.add_argument("--tile", action="append", default=[], metavar="X1,Y1,X2,Y2",
+                   help="доп. область кадра (доли 0…1) для мелких людей вдали; можно несколько")
 
     r = sub.add_parser("review", help="страница проверки прогона человеком (review.html)")
     r.add_argument("run_dir", type=Path, help="папка прогона")
@@ -49,7 +53,8 @@ def main(argv: list[str] | None = None) -> None:
             start_wall=datetime.fromisoformat(args.start_wall) if args.start_wall else None,
             render=args.render,
             tracker=TrackerConfig(fps=args.fps),
-            stitch=StitchConfig(enabled=not args.no_stitch),
+            stitch=StitchConfig(enabled=not args.no_stitch, max_gap_s=args.max_gap),
+            tiles=[tuple(float(v) for v in t.split(",")) for t in args.tile],
         )
         print(json.dumps(run(cfg), ensure_ascii=False, indent=2))
 
