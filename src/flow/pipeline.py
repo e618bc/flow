@@ -61,7 +61,9 @@ def track_record(tr: Track, width: int, height: int, margin: float) -> dict:
         "mean_conf": round(float(np.mean([p.conf for p in tr.points])), 3),
         "appear": point(first),
         "disappear": point(last),
-        "path": [[round(p.t, 2), round(p.foot[0] / width, 4), round(p.foot[1] / height, 4)] for p in tr.points],
+        # путь: время, ступни (x, y) и высота рамки — всё в долях кадра
+        "path": [[round(p.t, 2), round(p.foot[0] / width, 4), round(p.foot[1] / height, 4), round(p.h / height, 4)]
+                 for p in tr.points],
     }
 
 
@@ -144,6 +146,8 @@ def run(cfg: RunConfig) -> dict:
     video_s = last_t - cfg.start_s
     summary = {
         "uri": cfg.uri,
+        "start_s": cfg.start_s,
+        "frame_size": [width, height],
         "detector": detector.name,
         "device": detector.device,
         "fps": cfg.fps,

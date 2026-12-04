@@ -27,7 +27,15 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--render", action="store_true", help="записать overlay.mp4 для проверки")
     p.add_argument("--no-stitch", action="store_true", help="не сшивать оборванные треки")
 
+    r = sub.add_parser("review", help="страница проверки прогона человеком (review.html)")
+    r.add_argument("run_dir", type=Path, help="папка прогона")
+    r.add_argument("--sample", type=int, default=60, help="сколько треков показать")
+
     args = parser.parse_args(argv)
+    if args.command == "review":
+        from flow.review import build
+
+        print(build(args.run_dir, sample=args.sample))
     if args.command == "run":
         h, w = (int(v) for v in args.imgsz.lower().split("x"))
         cfg = RunConfig(
