@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from flow.attributes import associate, summarize
-from flow.detection import COCO_CLASSES, PERSON, Detector
+from flow.detection import COCO_CLASSES, PERSON, Detections, Detector
 from flow.sources import read_frames
 from flow.tracking import PersonTracker, StitchConfig, Track, TrackerConfig, at_edge
 
@@ -68,6 +68,15 @@ def track_record(tr: Track, width: int, height: int, margin: float) -> dict:
         "path": [[round(p.t, 2), round(p.foot[0] / width, 4), round(p.foot[1] / height, 4), round(p.h / height, 4)]
                  for p in tr.points],
     }
+
+
+def track_frame(tracker: PersonTracker, t: float, dets: Detections) -> list[Track]:
+    """Один кадр: люди — в трекер, объекты (велосипед, зонт…) — к людям. Возвращает законченные треки."""
+    done = tracker.update(t, dets.select(dets.cls == PERSON))
+    visible = {tid: tr.last for tid, tr in tracker.active.items() if tr.last.t == t}
+    for tid, labels in associate(visible, dets).items():
+        tracker.active[tid].objects.update(labels)
+    return done
 
 
 class _DetectionLog:
@@ -128,10 +137,7 @@ def run(cfg: RunConfig) -> dict:
         dets = detector(frame.image)
         t_detect += time.perf_counter() - t0
         det_log.add(frame.index, frame.t, dets)
-        done = tracker.update(frame.t, dets.select(dets.cls == PERSON))
-        visible = {tid: tr.last for tid, tr in tracker.active.items() if tr.last.t == frame.t}
-        for tid, labels in associate(visible, dets).items():
-            tracker.active[tid].objects.update(labels)
+        done = track_frame(tracker, frame.t, dets)
         emit(done)
         if overlay is not None:
             overlay.finished(done)
