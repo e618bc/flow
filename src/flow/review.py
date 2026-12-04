@@ -88,16 +88,23 @@ def build(run_dir: Path, sample: int = 60, seed: int = 0) -> Path:
         strip = "".join(f'<img src="data:image/jpeg;base64,{_jpeg(c)}" title="{ts:.1f} с">' for ts, c in crops[k])
         gaps = ", ".join(f"{g} с" for g in t["stitch_gaps_s"])
         stitched_note = f" · <b>сшит {t['stitches']} раз</b> (разрывы: {gaps})" if t["stitches"] else ""
+        ru = {"bicycle": "велосипед", "motorcycle": "мотоцикл", "dog": "собака", "umbrella": "зонт",
+              "suitcase": "чемодан", "backpack": "рюкзак", "handbag": "сумка"}
+        mode = t.get("mode", "walking")
+        others = [ru.get(x, x) for x in t.get("tags", []) if x != mode]
+        attrs_note = (f" · <b>едет: {ru.get(mode, mode)}</b>" if mode != "walking" else " · пешком") + (
+            f" · с собой: {', '.join(others)}" if others else "")
         where = lambda p: "у края кадра" if p["at_edge"] else "внутри кадра"  # noqa: E731
         tid = t["track_id"]
         options = "".join(
             f'<label><input type="radio" name="t{tid}" value="{v}"> {label}</label>'
             for v, label in (("ok", "один человек, всё верно"), ("merged", "склеены разные люди"),
-                             ("not_person", "не человек"), ("unclear", "непонятно"))
+                             ("not_person", "не человек"), ("wrong_attrs", "человек верно, признаки неверно"),
+                             ("unclear", "непонятно"))
         )
         cards.append(
             f'<div class="card" data-id="{tid}"><div class="meta">трек {tid} · {t["t_start"]:.1f}–{t["t_end"]:.1f} с · '
-            f'{t["duration_s"]} с · появился {where(t["appear"])}, исчез {where(t["disappear"])}{stitched_note}</div>'
+            f'{t["duration_s"]} с · появился {where(t["appear"])}, исчез {where(t["disappear"])}{stitched_note}{attrs_note}</div>'
             f'<div class="strip">{strip}</div><div class="opts">{options}</div></div>'
         )
 
