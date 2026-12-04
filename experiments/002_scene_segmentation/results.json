@@ -1,0 +1,914 @@
+{
+ "models": {
+  "segformer_b5_ade": {
+   "title": "SegFormer-B5 (ADE20K)",
+   "repo": "nvidia/segformer-b5-finetuned-ade-640-640",
+   "short_side": 640,
+   "load_s": null,
+   "loadavg_1m": null,
+   "times_s": {
+    "174": 13.7,
+    "385": 7.3,
+    "321": 10.3,
+    "375": 12.9,
+    "388": 9.4,
+    "1532": 9.7,
+    "393": 10.7,
+    "394": 10.3,
+    "18": 10.8,
+    "317": 11.2,
+    "135_night": 11.1,
+    "449_night": 9.8,
+    "bucharest": 10.2
+   },
+   "shares": {
+    "174": {
+     "other": 0.071,
+     "road": 0.5943,
+     "walkable": 0.0588,
+     "building": 0.2716,
+     "door": 0.0,
+     "vegetation": 0.0,
+     "vehicle": 0.0044
+    },
+    "385": {
+     "other": 0.0276,
+     "road": 0.5737,
+     "walkable": 0.2163,
+     "building": 0.1247,
+     "door": 0.0,
+     "vegetation": 0.0068,
+     "vehicle": 0.0509
+    },
+    "321": {
+     "other": 0.0268,
+     "road": 0.7183,
+     "walkable": 0.0539,
+     "building": 0.1812,
+     "door": 0.0,
+     "vegetation": 0.0158,
+     "vehicle": 0.004
+    },
+    "375": {
+     "other": 0.0684,
+     "road": 0.5739,
+     "walkable": 0.1348,
+     "building": 0.1952,
+     "door": 0.0,
+     "vegetation": 0.0244,
+     "vehicle": 0.0033
+    },
+    "388": {
+     "other": 0.0238,
+     "road": 0.2321,
+     "walkable": 0.1897,
+     "building": 0.044,
+     "door": 0.0,
+     "vegetation": 0.5104,
+     "vehicle": 0.0
+    },
+    "1532": {
+     "other": 0.0673,
+     "road": 0.5338,
+     "walkable": 0.069,
+     "building": 0.1573,
+     "door": 0.0,
+     "vegetation": 0.0955,
+     "vehicle": 0.077
+    },
+    "393": {
+     "other": 0.2465,
+     "road": 0.0128,
+     "walkable": 0.5687,
+     "building": 0.0195,
+     "door": 0.0,
+     "vegetation": 0.1524,
+     "vehicle": 0.0
+    },
+    "394": {
+     "other": 0.2141,
+     "road": 0.0078,
+     "walkable": 0.3907,
+     "building": 0.0844,
+     "door": 0.0,
+     "vegetation": 0.3031,
+     "vehicle": 0.0
+    },
+    "18": {
+     "other": 0.033,
+     "road": 0.1786,
+     "walkable": 0.3767,
+     "building": 0.0529,
+     "door": 0.0,
+     "vegetation": 0.2976,
+     "vehicle": 0.0614
+    },
+    "317": {
+     "other": 0.242,
+     "road": 0.0015,
+     "walkable": 0.6939,
+     "building": 0.0216,
+     "door": 0.0,
+     "vegetation": 0.041,
+     "vehicle": 0.0
+    },
+    "135_night": {
+     "other": 0.1388,
+     "road": 0.5987,
+     "walkable": 0.0616,
+     "building": 0.0723,
+     "door": 0.0,
+     "vegetation": 0.1286,
+     "vehicle": 0.0
+    },
+    "449_night": {
+     "other": 0.1101,
+     "road": 0.285,
+     "walkable": 0.5222,
+     "building": 0.0815,
+     "door": 0.0,
+     "vegetation": 0.0007,
+     "vehicle": 0.0006
+    },
+    "bucharest": {
+     "other": 0.047,
+     "road": 0.4039,
+     "walkable": 0.2305,
+     "building": 0.2206,
+     "door": 0.0,
+     "vegetation": 0.097,
+     "vehicle": 0.0011
+    }
+   },
+   "raw_top": {
+    "174": {
+     "road": 0.5943,
+     "building": 0.2714,
+     "sidewalk": 0.0549,
+     "fence": 0.036,
+     "signboard": 0.019,
+     "base": 0.0102
+    },
+    "385": {
+     "road": 0.5737,
+     "sidewalk": 0.2162,
+     "building": 0.1247,
+     "car": 0.0509,
+     "box": 0.0103,
+     "fence": 0.0087,
+     "grass": 0.0068,
+     "signboard": 0.0055
+    },
+    "321": {
+     "road": 0.7183,
+     "building": 0.1812,
+     "sidewalk": 0.0539,
+     "tree": 0.0158,
+     "sky": 0.0157,
+     "signboard": 0.0109
+    },
+    "375": {
+     "road": 0.5739,
+     "building": 0.1952,
+     "sidewalk": 0.1348,
+     "signboard": 0.0341,
+     "tree": 0.0233,
+     "fence": 0.0228,
+     "sky": 0.0074
+    },
+    "388": {
+     "grass": 0.4393,
+     "road": 0.2321,
+     "sidewalk": 0.1897,
+     "tree": 0.071,
+     "building": 0.0427,
+     "signboard": 0.0098,
+     "sky": 0.0058
+    },
+    "1532": {
+     "road": 0.5338,
+     "building": 0.1525,
+     "tree": 0.0793,
+     "car": 0.077,
+     "sidewalk": 0.069,
+     "fence": 0.0576,
+     "plant": 0.0155
+    },
+    "393": {
+     "sidewalk": 0.5687,
+     "water": 0.1605,
+     "grass": 0.1104,
+     "bridge": 0.0466,
+     "tree": 0.0265,
+     "plant": 0.0155,
+     "road": 0.0128,
+     "building": 0.0116
+    },
+    "394": {
+     "sidewalk": 0.3907,
+     "grass": 0.2504,
+     "sky": 0.1069,
+     "water": 0.0892,
+     "building": 0.0632,
+     "plant": 0.0337,
+     "wall": 0.0212,
+     "tree": 0.0191
+    },
+    "18": {
+     "sidewalk": 0.3767,
+     "grass": 0.2668,
+     "road": 0.1786,
+     "car": 0.0585,
+     "building": 0.0511,
+     "tree": 0.0304,
+     "signboard": 0.027
+    },
+    "317": {
+     "sidewalk": 0.6906,
+     "earth": 0.1454,
+     "base": 0.0551,
+     "tree": 0.041,
+     "fence": 0.0311,
+     "booth": 0.0153,
+     "pole": 0.0074,
+     "building": 0.0057
+    },
+    "135_night": {
+     "road": 0.5987,
+     "sky": 0.1106,
+     "tree": 0.0838,
+     "sidewalk": 0.0616,
+     "grass": 0.0449,
+     "building": 0.0373,
+     "wall": 0.035,
+     "fence": 0.0217
+    },
+    "449_night": {
+     "sidewalk": 0.5222,
+     "road": 0.285,
+     "building": 0.0642,
+     "earth": 0.0592,
+     "fence": 0.0213,
+     "wall": 0.0173,
+     "signboard": 0.012,
+     "ashcan": 0.008
+    },
+    "bucharest": {
+     "road": 0.4039,
+     "sidewalk": 0.2305,
+     "building": 0.2055,
+     "plant": 0.0594,
+     "tree": 0.0376,
+     "fence": 0.0223,
+     "wall": 0.0141,
+     "pole": 0.0111
+    }
+   },
+   "recovered_from": "masks + run.log",
+   "time_median_s": 10.3,
+   "time_min_s": 7.3,
+   "time_max_s": 13.7
+  },
+  "mask2former_swinl_ade": {
+   "title": "Mask2Former Swin-L (ADE20K)",
+   "repo": "facebook/mask2former-swin-large-ade-semantic",
+   "short_side": 640,
+   "load_s": null,
+   "loadavg_1m": null,
+   "times_s": {
+    "174": 17.4,
+    "385": 16.8,
+    "321": 16.5,
+    "375": 17.1,
+    "388": 14.2,
+    "1532": 17.5,
+    "393": 18.6,
+    "394": 17.4,
+    "18": 17.7,
+    "317": 18.1,
+    "135_night": 18.1,
+    "449_night": 17.8,
+    "bucharest": 14.4
+   },
+   "shares": {
+    "174": {
+     "other": 0.1397,
+     "road": 0.4015,
+     "walkable": 0.1579,
+     "building": 0.2935,
+     "door": 0.0,
+     "vegetation": 0.0031,
+     "vehicle": 0.0043
+    },
+    "385": {
+     "other": 0.017,
+     "road": 0.3766,
+     "walkable": 0.3975,
+     "building": 0.1452,
+     "door": 0.0002,
+     "vegetation": 0.0067,
+     "vehicle": 0.0569
+    },
+    "321": {
+     "other": 0.0465,
+     "road": 0.674,
+     "walkable": 0.0881,
+     "building": 0.1374,
+     "door": 0.0,
+     "vegetation": 0.0499,
+     "vehicle": 0.0041
+    },
+    "375": {
+     "other": 0.0687,
+     "road": 0.4908,
+     "walkable": 0.189,
+     "building": 0.1725,
+     "door": 0.0,
+     "vegetation": 0.0748,
+     "vehicle": 0.0042
+    },
+    "388": {
+     "other": 0.04,
+     "road": 0.2064,
+     "walkable": 0.2063,
+     "building": 0.0892,
+     "door": 0.0,
+     "vegetation": 0.4581,
+     "vehicle": 0.0
+    },
+    "1532": {
+     "other": 0.1091,
+     "road": 0.3139,
+     "walkable": 0.2392,
+     "building": 0.1562,
+     "door": 0.0,
+     "vegetation": 0.1052,
+     "vehicle": 0.0765
+    },
+    "393": {
+     "other": 0.2262,
+     "road": 0.0023,
+     "walkable": 0.6103,
+     "building": 0.0125,
+     "door": 0.0,
+     "vegetation": 0.1484,
+     "vehicle": 0.0002
+    },
+    "394": {
+     "other": 0.2529,
+     "road": 0.0161,
+     "walkable": 0.3704,
+     "building": 0.0621,
+     "door": 0.0,
+     "vegetation": 0.2983,
+     "vehicle": 0.0002
+    },
+    "18": {
+     "other": 0.035,
+     "road": 0.1653,
+     "walkable": 0.3757,
+     "building": 0.0543,
+     "door": 0.0,
+     "vegetation": 0.3074,
+     "vehicle": 0.0623
+    },
+    "317": {
+     "other": 0.2798,
+     "road": 0.0343,
+     "walkable": 0.5775,
+     "building": 0.0289,
+     "door": 0.0,
+     "vegetation": 0.0792,
+     "vehicle": 0.0004
+    },
+    "135_night": {
+     "other": 0.0639,
+     "road": 0.5338,
+     "walkable": 0.1646,
+     "building": 0.0645,
+     "door": 0.0,
+     "vegetation": 0.1727,
+     "vehicle": 0.0005
+    },
+    "449_night": {
+     "other": 0.103,
+     "road": 0.2771,
+     "walkable": 0.5188,
+     "building": 0.0653,
+     "door": 0.0,
+     "vegetation": 0.032,
+     "vehicle": 0.0039
+    },
+    "bucharest": {
+     "other": 0.0779,
+     "road": 0.3721,
+     "walkable": 0.2359,
+     "building": 0.2054,
+     "door": 0.0052,
+     "vegetation": 0.0955,
+     "vehicle": 0.0079
+    }
+   },
+   "raw_top": {
+    "174": {
+     "road": 0.4015,
+     "building": 0.1665,
+     "sidewalk": 0.1537,
+     "booth": 0.127,
+     "fence": 0.1184,
+     "signboard": 0.0104,
+     "pole": 0.0055
+    },
+    "385": {
+     "sidewalk": 0.3974,
+     "road": 0.3766,
+     "building": 0.1346,
+     "car": 0.0569,
+     "fence": 0.0077,
+     "booth": 0.0074,
+     "signboard": 0.0071,
+     "grass": 0.0064
+    },
+    "321": {
+     "road": 0.674,
+     "building": 0.1361,
+     "sidewalk": 0.0881,
+     "tree": 0.0499,
+     "sky": 0.0171,
+     "signboard": 0.0115,
+     "traffic light": 0.0111
+    },
+    "375": {
+     "road": 0.4908,
+     "sidewalk": 0.189,
+     "building": 0.1725,
+     "tree": 0.0415,
+     "plant": 0.028,
+     "fence": 0.0234,
+     "signboard": 0.0228,
+     "traffic light": 0.0115
+    },
+    "388": {
+     "grass": 0.4135,
+     "road": 0.2064,
+     "sidewalk": 0.2063,
+     "building": 0.0617,
+     "tree": 0.0434,
+     "wall": 0.0276,
+     "pole": 0.013,
+     "earth": 0.0082
+    },
+    "1532": {
+     "road": 0.3139,
+     "sidewalk": 0.2332,
+     "building": 0.1351,
+     "tree": 0.0873,
+     "car": 0.0765,
+     "earth": 0.0559,
+     "fence": 0.0355,
+     "wall": 0.021
+    },
+    "393": {
+     "sidewalk": 0.6087,
+     "water": 0.1441,
+     "grass": 0.1088,
+     "railing": 0.0499,
+     "tree": 0.0263,
+     "plant": 0.0133,
+     "building": 0.0125,
+     "sky": 0.0083
+    },
+    "394": {
+     "sidewalk": 0.3704,
+     "grass": 0.2505,
+     "sky": 0.104,
+     "water": 0.0865,
+     "building": 0.0561,
+     "plant": 0.0296,
+     "bannister": 0.0253,
+     "tree": 0.0182
+    },
+    "18": {
+     "sidewalk": 0.3757,
+     "grass": 0.2779,
+     "road": 0.1653,
+     "car": 0.0604,
+     "building": 0.0524,
+     "tree": 0.0295,
+     "signboard": 0.0234,
+     "pole": 0.0081
+    },
+    "317": {
+     "sidewalk": 0.5775,
+     "fence": 0.1152,
+     "base": 0.0972,
+     "tree": 0.0792,
+     "earth": 0.0485,
+     "road": 0.0343,
+     "wall": 0.0198,
+     "building": 0.009
+    },
+    "135_night": {
+     "road": 0.5338,
+     "tree": 0.1681,
+     "sidewalk": 0.1646,
+     "building": 0.0645,
+     "fence": 0.045,
+     "sky": 0.0101,
+     "pole": 0.0061
+    },
+    "449_night": {
+     "sidewalk": 0.5188,
+     "road": 0.2771,
+     "building": 0.0574,
+     "earth": 0.034,
+     "fence": 0.0324,
+     "plant": 0.0224,
+     "sky": 0.0149,
+     "signboard": 0.0097
+    },
+    "bucharest": {
+     "road": 0.3721,
+     "sidewalk": 0.2359,
+     "building": 0.1803,
+     "tree": 0.0586,
+     "plant": 0.0362,
+     "fence": 0.0297,
+     "wall": 0.0196,
+     "streetlight": 0.019
+    }
+   },
+   "recovered_from": "masks + run.log",
+   "time_median_s": 17.4,
+   "time_min_s": 14.2,
+   "time_max_s": 18.6
+  },
+  "mask2former_swins_ade": {
+   "title": "Mask2Former Swin-S (ADE20K)",
+   "repo": "facebook/mask2former-swin-small-ade-semantic",
+   "short_side": 512,
+   "load_s": null,
+   "loadavg_1m": null,
+   "times_s": {
+    "174": 5.4,
+    "385": 5.2,
+    "321": 5.3,
+    "375": 5.9,
+    "388": 4.9,
+    "1532": 5.5,
+    "393": 5.8,
+    "394": 5.9,
+    "18": 6.1,
+    "317": 6.7,
+    "135_night": 5.1,
+    "449_night": 5.0,
+    "bucharest": 5.0
+   },
+   "shares": {
+    "174": {
+     "other": 0.1827,
+     "road": 0.4052,
+     "walkable": 0.1598,
+     "building": 0.2474,
+     "door": 0.0001,
+     "vegetation": 0.0,
+     "vehicle": 0.0049
+    },
+    "385": {
+     "other": 0.017,
+     "road": 0.4343,
+     "walkable": 0.347,
+     "building": 0.1444,
+     "door": 0.0,
+     "vegetation": 0.0017,
+     "vehicle": 0.0555
+    },
+    "321": {
+     "other": 0.0403,
+     "road": 0.6691,
+     "walkable": 0.0911,
+     "building": 0.1581,
+     "door": 0.0,
+     "vegetation": 0.0353,
+     "vehicle": 0.0061
+    },
+    "375": {
+     "other": 0.0693,
+     "road": 0.4821,
+     "walkable": 0.1964,
+     "building": 0.1872,
+     "door": 0.0,
+     "vegetation": 0.0627,
+     "vehicle": 0.0023
+    },
+    "388": {
+     "other": 0.0398,
+     "road": 0.1989,
+     "walkable": 0.2299,
+     "building": 0.0691,
+     "door": 0.0,
+     "vegetation": 0.4622,
+     "vehicle": 0.0
+    },
+    "1532": {
+     "other": 0.0803,
+     "road": 0.2139,
+     "walkable": 0.3448,
+     "building": 0.1971,
+     "door": 0.0,
+     "vegetation": 0.085,
+     "vehicle": 0.079
+    },
+    "393": {
+     "other": 0.1972,
+     "road": 0.0058,
+     "walkable": 0.593,
+     "building": 0.0623,
+     "door": 0.0,
+     "vegetation": 0.1411,
+     "vehicle": 0.0006
+    },
+    "394": {
+     "other": 0.2508,
+     "road": 0.0071,
+     "walkable": 0.3738,
+     "building": 0.0766,
+     "door": 0.0,
+     "vegetation": 0.2917,
+     "vehicle": 0.0
+    },
+    "18": {
+     "other": 0.0382,
+     "road": 0.1631,
+     "walkable": 0.3784,
+     "building": 0.0547,
+     "door": 0.0,
+     "vegetation": 0.3038,
+     "vehicle": 0.0618
+    },
+    "317": {
+     "other": 0.2533,
+     "road": 0.0213,
+     "walkable": 0.5998,
+     "building": 0.0138,
+     "door": 0.0,
+     "vegetation": 0.1104,
+     "vehicle": 0.0014
+    },
+    "135_night": {
+     "other": 0.0556,
+     "road": 0.548,
+     "walkable": 0.1472,
+     "building": 0.1317,
+     "door": 0.0,
+     "vegetation": 0.1174,
+     "vehicle": 0.0001
+    },
+    "449_night": {
+     "other": 0.1163,
+     "road": 0.2885,
+     "walkable": 0.5011,
+     "building": 0.0835,
+     "door": 0.0,
+     "vegetation": 0.0084,
+     "vehicle": 0.0022
+    },
+    "bucharest": {
+     "other": 0.0698,
+     "road": 0.3698,
+     "walkable": 0.2383,
+     "building": 0.2301,
+     "door": 0.0,
+     "vegetation": 0.0894,
+     "vehicle": 0.0026
+    }
+   },
+   "raw_top": {
+    "174": {
+     "road": 0.4052,
+     "building": 0.1918,
+     "sidewalk": 0.1561,
+     "fence": 0.1235,
+     "booth": 0.0534,
+     "signboard": 0.0471,
+     "pole": 0.0075
+    },
+    "385": {
+     "road": 0.4343,
+     "sidewalk": 0.347,
+     "building": 0.1427,
+     "car": 0.0546,
+     "earth": 0.0078,
+     "signboard": 0.0063
+    },
+    "321": {
+     "road": 0.6691,
+     "building": 0.1581,
+     "sidewalk": 0.0911,
+     "tree": 0.0308,
+     "sky": 0.0171,
+     "signboard": 0.0101,
+     "fence": 0.0092
+    },
+    "375": {
+     "road": 0.4821,
+     "sidewalk": 0.1964,
+     "building": 0.1872,
+     "tree": 0.0534,
+     "signboard": 0.0331,
+     "fence": 0.0197,
+     "grass": 0.0094,
+     "sky": 0.0061
+    },
+    "388": {
+     "grass": 0.4058,
+     "sidewalk": 0.2292,
+     "road": 0.1989,
+     "building": 0.0489,
+     "tree": 0.043,
+     "wall": 0.0202,
+     "plant": 0.0134,
+     "signboard": 0.0121
+    },
+    "1532": {
+     "sidewalk": 0.3448,
+     "road": 0.2139,
+     "building": 0.1823,
+     "car": 0.079,
+     "tree": 0.0687,
+     "earth": 0.0489,
+     "fence": 0.0218,
+     "wall": 0.0148
+    },
+    "393": {
+     "sidewalk": 0.5852,
+     "river": 0.1376,
+     "grass": 0.1101,
+     "wall": 0.0464,
+     "railing": 0.0302,
+     "tree": 0.0176,
+     "building": 0.0159,
+     "plant": 0.0134
+    },
+    "394": {
+     "sidewalk": 0.3729,
+     "grass": 0.2502,
+     "sky": 0.1042,
+     "river": 0.0818,
+     "building": 0.0652,
+     "fence": 0.0299,
+     "plant": 0.0257,
+     "tree": 0.0159
+    },
+    "18": {
+     "sidewalk": 0.3784,
+     "grass": 0.2721,
+     "road": 0.1631,
+     "car": 0.0603,
+     "building": 0.0545,
+     "tree": 0.0292,
+     "traffic light": 0.0234,
+     "signboard": 0.0107
+    },
+    "317": {
+     "sidewalk": 0.5998,
+     "fence": 0.1258,
+     "base": 0.0718,
+     "grass": 0.0616,
+     "tree": 0.0466,
+     "earth": 0.0383,
+     "road": 0.0213,
+     "building": 0.0103
+    },
+    "135_night": {
+     "road": 0.548,
+     "sidewalk": 0.1472,
+     "building": 0.1245,
+     "tree": 0.1164,
+     "fence": 0.0431,
+     "wall": 0.0072,
+     "pole": 0.0055
+    },
+    "449_night": {
+     "sidewalk": 0.5011,
+     "road": 0.2885,
+     "building": 0.0678,
+     "earth": 0.0412,
+     "fence": 0.0329,
+     "bridge": 0.0207,
+     "wall": 0.0156,
+     "signboard": 0.0105
+    },
+    "bucharest": {
+     "road": 0.3698,
+     "sidewalk": 0.2364,
+     "building": 0.1972,
+     "tree": 0.0498,
+     "fence": 0.0402,
+     "plant": 0.0396,
+     "wall": 0.0252,
+     "streetlight": 0.0175
+    }
+   },
+   "recovered_from": "masks + run.log",
+   "time_median_s": 5.4,
+   "time_min_s": 4.9,
+   "time_max_s": 6.7
+  }
+ },
+ "agreement": {
+  "segformer_b5_ade": {
+   "174": 0.755,
+   "385": 0.774,
+   "321": 0.896,
+   "375": 0.809,
+   "388": 0.883,
+   "1532": 0.674,
+   "393": 0.927,
+   "394": 0.912,
+   "18": 0.929,
+   "317": 0.794,
+   "135_night": 0.717,
+   "449_night": 0.843,
+   "bucharest": 0.86
+  },
+  "mask2former_swins_ade": {
+   "174": 0.915,
+   "385": 0.913,
+   "321": 0.928,
+   "375": 0.933,
+   "388": 0.933,
+   "1532": 0.833,
+   "393": 0.918,
+   "394": 0.937,
+   "18": 0.96,
+   "317": 0.853,
+   "135_night": 0.749,
+   "449_night": 0.901,
+   "bucharest": 0.902
+  }
+ },
+ "scene_classes": {
+  "other": "прочее",
+  "road": "дорога",
+  "walkable": "тротуар / пешеходная зона",
+  "building": "здание / фасад",
+  "door": "дверь / вход",
+  "vegetation": "растительность",
+  "vehicle": "транспорт"
+ },
+ "mapping": {
+  "ade20k": {
+   "road": "road",
+   "dirt track": "road",
+   "runway": "road",
+   "sidewalk": "walkable",
+   "floor": "walkable",
+   "path": "walkable",
+   "stairs": "walkable",
+   "stairway": "walkable",
+   "step": "walkable",
+   "building": "building",
+   "house": "building",
+   "skyscraper": "building",
+   "wall": "building",
+   "hovel": "building",
+   "tower": "building",
+   "windowpane": "building",
+   "column": "building",
+   "booth": "building",
+   "awning": "building",
+   "canopy": "building",
+   "trade name": "building",
+   "door": "door",
+   "screen door": "door",
+   "tree": "vegetation",
+   "grass": "vegetation",
+   "plant": "vegetation",
+   "flower": "vegetation",
+   "palm": "vegetation",
+   "field": "vegetation",
+   "car": "vehicle",
+   "bus": "vehicle",
+   "truck": "vehicle",
+   "van": "vehicle",
+   "minibike": "vehicle",
+   "bicycle": "vehicle"
+  },
+  "cityscapes": {
+   "road": "road",
+   "sidewalk": "walkable",
+   "building": "building",
+   "wall": "building",
+   "vegetation": "vegetation",
+   "terrain": "vegetation",
+   "car": "vehicle",
+   "truck": "vehicle",
+   "bus": "vehicle",
+   "train": "vehicle",
+   "motorcycle": "vehicle",
+   "bicycle": "vehicle"
+  }
+ },
+ "time_note": "Замер под нагрузкой: параллельно на том же процессоре шёл другой эксперимент (средняя загрузка около 13–14 при 12 потоках), поэтому время завышено примерно в 1,7–1,8 раза. Отдельный замер без нагрузки (1 кадр, камера 174): SegFormer-B5 — 5,9 с, Mask2Former Swin-L — 9,5 с."
+}
