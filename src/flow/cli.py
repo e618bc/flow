@@ -1,0 +1,50 @@
+"""Командная строка: `flow run <видео или поток> --out runs/<имя>`."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime
+from pathlib import Path
+
+from flow.pipeline import RunConfig, run
+from flow.tracking import StitchConfig, TrackerConfig
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="flow", description="Анонимная аналитика пешеходных потоков")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("run", help="обработать видеофайл или поток")
+    p.add_argument("uri", help="путь к видео или адрес потока (rtsp://…)")
+    p.add_argument("--out", type=Path, required=True, help="папка прогона")
+    p.add_argument("--fps", type=float, default=5.0, help="сколько кадров в секунду анализировать")
+    p.add_argument("--weights", default="weights/yolo11s.pt")
+    p.add_argument("--imgsz", default="384x640", help="вход детектора, ВЫСОТАxШИРИНА")
+    p.add_argument("--start", type=float, default=0.0, help="с какой секунды начать")
+    p.add_argument("--duration", type=float, default=None, help="сколько секунд обработать")
+    p.add_argument("--start-wall", default=None, help="реальное время начала записи, 2026-12-04T15:00:27")
+    p.add_argument("--render", action="store_true", help="записать overlay.mp4 для проверки")
+    p.add_argument("--no-stitch", action="store_true", help="не сшивать оборванные треки")
+
+    args = parser.parse_args(argv)
+    if args.command == "run":
+        h, w = (int(v) for v in args.imgsz.lower().split("x"))
+        cfg = RunConfig(
+            uri=args.uri,
+            out_dir=args.out,
+            fps=args.fps,
+            weights=args.weights,
+            imgsz=(h, w),
+            start_s=args.start,
+            duration_s=args.duration,
+            start_wall=datetime.fromisoformat(args.start_wall) if args.start_wall else None,
+            render=args.render,
+            tracker=TrackerConfig(fps=args.fps),
+            stitch=StitchConfig(enabled=not args.no_stitch),
+        )
+        print(json.dumps(run(cfg), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
