@@ -62,7 +62,7 @@ uv run flow review runs\victoriei_1500
 Тот же кусок из целого 12-часового файла — без вырезания, через `--start` (секунд от начала файла) и `--duration`:
 
 ```powershell
-uv run flow run C:\flow_data\victoriei_2026-12-04_1200.mp4 --start 10800 --duration 1200 --out runs\victoriei_1500 --weights weights\yolo26s.pt --imgsz 736x1280 --start-wall 2026-12-04T15:00:27 --render
+uv run flow run C:\flow_data\victoriei_2026-12-04_1200.mp4 --start 10800 --duration 1200 --out runs\victoriei_1500 --weights weights\yolo26s.pt --imgsz 736x1280 --start-wall 2026-12-04T12:00:27 --render
 ```
 
 Что получится в `runs\victoriei_1500`:
@@ -70,6 +70,6 @@ uv run flow run C:\flow_data\victoriei_2026-12-04_1200.mp4 --start 10800 --durat
 - `review.html` — страница проверки треков (открыть в браузере);
 - `tracks.jsonl` — треки, `detections.parquet` — все детекции, `summary.json` — сводка и скорость.
 
-`--start-wall` — реальное время начала куска, чтобы статистика шла по часам суток. Для целых файлов: `2026-12-04T12:00:27` (файл 1200) и `2026-12-04T00:00:00` (файл 0000).
+`--start-wall` — реальное время начала **файла** (его нулевой секунды), чтобы статистика шла по часам суток; `--start` от него отсчитывается. Для 20-минутного куска — `2026-12-04T15:00:27`, для целых файлов — `2026-12-04T12:00:27` (файл 1200) и `2026-12-04T00:00:00` (файл 0000).
 
 Веса `weights\yolo26s.pt` скачаются сами при первом запуске. На видеокарте NVIDIA считается через CUDA автоматически.

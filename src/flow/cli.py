@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--imgsz", default="384x640", help="вход детектора, ВЫСОТАxШИРИНА")
     p.add_argument("--start", type=float, default=0.0, help="с какой секунды начать")
     p.add_argument("--duration", type=float, default=None, help="сколько секунд обработать")
-    p.add_argument("--start-wall", default=None, help="реальное время начала записи, 2026-12-04T15:00:27")
+    p.add_argument("--start-wall", default=None, help="реальное время нулевой секунды файла, 2026-12-04T12:00:27; --start отсчитывается от него")
     p.add_argument("--render", action="store_true", help="записать overlay.mp4 для проверки")
     p.add_argument("--no-stitch", action="store_true", help="не сшивать оборванные треки")
     p.add_argument("--max-gap", type=float, default=StitchConfig.max_gap_s,
