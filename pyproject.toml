@@ -3,7 +3,17 @@ name = "flow"
 version = "0.1.0"
 description = "Анонимная аналитика пешеходных потоков по уличным камерам: откуда приходят, куда уходят, где задерживаются"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "av>=19.0.2",
+    "numpy>=2.5.5",
+    "openvino>=2026.5.0",
+    "pandas>=3.1.2",
+    "pyarrow>=26.0.1",
+    "supervision>=0.32.3",
+    "torch>=2.11.0",
+    "torchvision>=0.26.0",
+    "ultralytics>=8.4.227",
+]
 
 [dependency-groups]
 dev = ["pytest"]
@@ -11,3 +21,25 @@ dev = ["pytest"]
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14.0"]
 build-backend = "uv_build"
+
+# PyTorch: на Linux — сборка для процессора (без гигабайтов CUDA),
+# на Windows — сборка с CUDA для видеокарт NVIDIA, включая RTX 50-й серии.
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
+    { index = "pytorch-cuda", marker = "sys_platform == 'win32'" },
+]
+torchvision = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
+    { index = "pytorch-cuda", marker = "sys_platform == 'win32'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
