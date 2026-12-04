@@ -75,10 +75,11 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("runs/compare"))
     args = ap.parse_args()
 
-    summary = json.loads((args.run / "summary.json").read_text(encoding="utf-8"))
     tracks = [json.loads(line) for line in (args.run / "tracks.jsonl").read_text(encoding="utf-8").splitlines()]
-    offset = summary.get("start_s", 0.0)
-    clips = pick_clips(tracks, offset + summary["video_seconds"])
+    summary_file = args.run / "summary.json"  # его нет, пока прогон не закончен: тогда берём то, что уже есть
+    summary = json.loads(summary_file.read_text(encoding="utf-8")) if summary_file.exists() else {"fps": 5.0}
+    end = summary["start_s"] + summary["video_seconds"] if "video_seconds" in summary else max(t["t_end"] for t in tracks)
+    clips = pick_clips(tracks, end)
     for c in clips:
         print(f"кусок {c.key}: {c.note}", flush=True)
 
