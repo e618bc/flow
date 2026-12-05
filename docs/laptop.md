@@ -107,6 +107,24 @@ uv run python scripts/day.py --camera configs/cameras/bucharest_victoriei --data
 
 **Если код обновился** (команда написала в чат): `git pull`, затем та же команда. Готовые часы пересчитывать не нужно — треки пересчитываются из сохранённых детекций командой `uv run flow retrack runs\kabukicho2` за минуты, страница — `uv run flow report runs\kabukicho2 --camera configs\cameras\kabukicho2 --out runs\kabukicho2\report.html`.
 
+### 7а. После суток — по желанию, если есть время (на видеокарте — минуты)
+
+Сначала `git pull` (новые команды появились ночью 05.12). Для каждой камеры, пример — Кабукитё:
+
+```powershell
+uv run flow retrack runs\kabukicho2
+uv run flow calibrate runs\kabukicho2 --camera configs\cameras\kabukicho2
+uv run flow classify runs\kabukicho2
+uv run flow report runs\kabukicho2 --camera configs\cameras\kabukicho2 --out runs\kabukicho2\report.html
+```
+
+- `retrack` — пересчитать треки текущими настройками по сохранённым детекциям (без видео);
+- `calibrate` — метры и скорость ходьбы по самим пешеходам, пишет `configs\cameras\kabukicho2\calibration.json`;
+- `classify` — детские коляски, кресла-коляски, самокаты на вырезках треков (нужно видео в `C:\flow_data`; веса YOLOE скачаются сами). Можно пропустить;
+- `report` — страница для города со скоростью, группами, входами в здания и погодой.
+
+Если какая-то команда упала — не страшно: прислать `runs\…` как в шаге 8, досчитаем у себя.
+
 ## 8. Отправить результаты
 
 ```powershell
