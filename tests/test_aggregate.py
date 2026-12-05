@@ -1,6 +1,7 @@
 """Агрегаты: остановки, ворота, интенсивность на час наблюдения."""
 
 import json
+import math
 
 import numpy as np
 
@@ -64,3 +65,39 @@ def test_auto_zones_ignore_mid_frame_ends():
     zs = Zones([], edge + breaks)
     assert all(abs(c[0] - 0.5) > 0.2 or abs(c[1] - 0.5) > 0.2 for c in zs.centers)
     assert zs.classify(breaks[0]) == -1 and zs.classify(edge[0]) >= 0
+
+
+def _image_point(cal, X: float, Z: float) -> tuple[float, float]:
+    """Точка на земле (м) → доли кадра (обратное к Calibration.ground)."""
+    ct, st = math.cos(cal.theta), math.sin(cal.theta)
+    v = cal.F * (cal.C * ct - Z * st) / (Z * ct + cal.C * st)
+    u = X * (v * ct + cal.F * st) / cal.C
+    return u / cal.aspect + 0.5, v + 0.5
+
+
+def test_far_walker_is_not_a_stop_in_metres():
+    """Вдали человек, идущий к камере, почти не смещается в кадре — по пикселям он «стоит», по метрам — нет."""
+    from flow.calibration import Calibration
+
+    cal = Calibration(16 / 9, 1.058, 0.2618, 3.6)
+    walker = []
+    for k in range(40):  # 8 с, 1,2 м/с от камеры на 30–40 м
+        x, y = _image_point(cal, 0.0, 30 + 1.2 * k / 5)
+        walker.append([k / 5, x, y, float(cal.height(y))])
+    assert find_stops(walker) != []  # старое правило в пикселях ошибается
+    assert find_stops(walker, cal=cal) == []
+    stander = []
+    for k in range(40):  # стоит на 8 м, переминается на 10 см
+        x, y = _image_point(cal, 0.1 * (k % 2), 8.0)
+        stander.append([k / 5, x, y, float(cal.height(y))])
+    assert len(find_stops(stander, cal=cal)) == 1
+
+
+def test_cell_areas_grow_with_distance():
+    from flow.aggregate import cell_areas
+    from flow.calibration import Calibration
+
+    areas = cell_areas(Calibration(16 / 9, 1.058, 0.2618, 3.6), (16, 9))
+    near, far = areas[8 * 16 + 8], areas[4 * 16 + 8]
+    assert near is not None and far is not None and far > 3 * near
+    assert areas[0] is None  # верх кадра — выше горизонта

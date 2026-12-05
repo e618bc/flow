@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -30,7 +31,10 @@ CLASSIFY_TAGS = {"stroller": ("stroller", 0.1), "wheelchair": ("wheelchair", 0.5
 SCOOTER_MIN_SPEED = 2.0
 GRID = (96, 54)  # клетки тепловой карты по ширине и высоте кадра
 STOP_MIN_S = 5.0  # остановка — стоял на месте хотя бы столько
-STOP_RADIUS_H = 0.35  # «на месте» — в пределах этой доли роста человека
+STOP_RADIUS_H = 0.35  # «на месте» — в пределах этой доли роста человека (если камера не откалибрована)
+# с калибровкой — в метрах на земле: в пикселях человек вдали, идущий к камере или от неё, почти не смещается
+# относительно своего роста и засчитывался как стоящий (замечание человека 05.12: остановок вдали слишком много)
+STOP_RADIUS_M = 0.75
 AUTO_ZONES = 6  # сколько зон предложить автоматически, если для камеры их не нарисовали
 BOUNDARY_H = 0.07  # конец трека, где человек мельче этого, — уход вдаль, а не обрыв
 # Зона учёта: человека считаем, только если хоть раз видели его не мелким. Обрывки треков вдали,
@@ -77,22 +81,25 @@ def bin_size(observed_s: float, span_s: float) -> int:
     return 3600
 
 
-def find_stops(path: list[list[float]], aspect: float = 16 / 9) -> list[tuple[float, float, float, float]]:
-    """Остановки в пути [[t, x, y, h], …] (доли кадра): (t начала, x, y, длительность).
+def find_stops(path: list[list[float]], aspect: float = 16 / 9, cal=None) -> list[tuple[float, float, float, float]]:
+    """Остановки в пути [[t, x, y, h], …] (доли кадра, x и y — ступни): (t начала, x, y, длительность).
 
-    Остановка — отрезок не короче STOP_MIN_S, все точки которого лежат в круге радиусом
-    STOP_RADIUS_H роста человека вокруг их среднего. `aspect` — ширина кадра / высота.
+    Остановка — отрезок не короче STOP_MIN_S, все точки которого лежат в круге вокруг их среднего:
+    с калибровкой — радиусом STOP_RADIUS_M метров на земле, без неё — STOP_RADIUS_H роста человека в кадре.
     """
+    if cal is not None:
+        gx, gz = cal.ground([p[1] for p in path], [p[2] for p in path])
+        pts, radius_of = np.column_stack([gx, gz]), (lambda seg: STOP_RADIUS_M)
+    else:
+        pts = np.array([[p[1] * aspect, p[2]] for p in path])
+        radius_of = lambda seg: STOP_RADIUS_H * float(np.median([p[3] for p in seg]))  # noqa: E731
     stops = []
     i, n = 0, len(path)
     while i < n:
         j = i
         while j + 1 < n:
-            seg = path[i:j + 2]
-            xs = np.array([p[1] * aspect for p in seg])
-            ys = np.array([p[2] for p in seg])
-            radius = STOP_RADIUS_H * float(np.median([p[3] for p in seg]))
-            if np.max(np.hypot(xs - xs.mean(), ys - ys.mean())) > radius:
+            seg = pts[i:j + 2]
+            if np.max(np.hypot(*(seg - seg.mean(axis=0)).T)) > radius_of(path[i:j + 2]):
                 break
             j += 1
         dur = path[j][0] - path[i][0]
@@ -103,6 +110,24 @@ def find_stops(path: list[list[float]], aspect: float = 16 / 9) -> list[tuple[fl
         else:
             i += 1
     return stops
+
+
+def cell_areas(cal, grid: tuple[int, int], horizon_margin: float = 0.03) -> list[float | None]:
+    """Площадь каждой клетки сетки на земле, м² (для плотности «на квадратный метр»); выше горизонта — None."""
+    gx, gy = grid
+    xs, ys = np.meshgrid(np.arange(gx + 1) / gx, np.arange(gy + 1) / gy)
+    X, Z = cal.ground(xs, ys)
+    horizon = 0.5 - cal.F * math.tan(cal.theta) if hasattr(cal, "F") else 0.0
+    out = []
+    for j in range(gy):
+        for i in range(gx):
+            if j / gy < horizon + horizon_margin:
+                out.append(None)
+                continue
+            quad = [(X[j, i], Z[j, i]), (X[j, i + 1], Z[j, i + 1]), (X[j + 1, i + 1], Z[j + 1, i + 1]), (X[j + 1, i], Z[j + 1, i])]
+            a = 0.5 * abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(quad, quad[1:] + quad[:1])))
+            out.append(round(float(a), 3))
+    return out
 
 
 def kmeans(points: np.ndarray, k: int, seed: int = 0, iters: int = 50) -> tuple[np.ndarray, np.ndarray]:
@@ -359,10 +384,11 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
                 key = f"{mi}:{cell}"
                 heat[bi][key] = heat[bi].get(key, 0.0) + dt
             if mi == 0:
-                for ts, x, y, dur in find_stops(tr["path"], r.frame_size[0] / r.frame_size[1]):
+                for ts, x, y, dur in find_stops(tr["path"], r.frame_size[0] / r.frame_size[1], cal):
                     stops.append([round(x, 4), round(y, 4), round(dur, 1), bi])
                     b["stops"] += 1
-            paths[bi].append([mi, [round(v, 3) for p in tr["path"][::3] + tr["path"][-1:] for v in (p[1], p[2])]])
+            paths[bi].append([mi, [round(v, 3) for p in tr["path"][::3] + tr["path"][-1:] for v in (p[1], p[2])],
+                              zs.classify(a), zs.classify(d)])
 
     rng = np.random.default_rng(0)
     for i, ps in enumerate(paths):
@@ -411,6 +437,7 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
         "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв), входы рядом, скорость м/с, размер группы, на дороге (1 переход, 2 вдоль)
         "scene": scene is not None,
         "grid": list(GRID),
+        "cell_m2": cell_areas(cal, GRID) if cal is not None else None,
         "heat": [[[int(k.split(":")[0]), int(k.split(":")[1]), round(v, 1)] for k, v in h.items()] for h in heat],
         "zones": zs.zones,
         "zones_drawn": zs.drawn,
