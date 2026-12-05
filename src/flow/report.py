@@ -129,7 +129,7 @@ canvas{display:block;width:100%}
 .legend{display:flex;gap:16px;color:var(--z400);font-size:11px;margin-top:8px;flex-wrap:wrap}
 .sw{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px}
 svg text{fill:var(--z500);font-size:10px;font-family:Manrope,system-ui}
-.rows div{display:grid;grid-template-columns:118px 1fr 64px;align-items:center;gap:8px;padding:3px 0}
+.rows div{display:grid;grid-template-columns:150px 1fr 64px;align-items:center;gap:8px;padding:3px 0}
 .rows .k{color:var(--z300);font-weight:600}.rows .num{text-align:right;font-variant-numeric:tabular-nums;color:var(--z200)}
 .track{height:8px;background:var(--z800)}.fill{height:8px;background:var(--z50)}
 .split{display:flex;height:22px;margin:4px 0 6px}.split div{display:flex;align-items:center;padding:0 8px;font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden}
@@ -171,7 +171,9 @@ const D = __DATA__;
 const BG = "__BG__", SCENE = "__SCENE__";
 const MODE_NAMES = {walking:"Пешеходы", bicycle:"Велосипеды", motorcycle:"Мотоциклы"};
 const MODE_COLORS = ["#fafafa","#38bdf8","#fbbf24"];
-const TAG_NAMES = {dog:"с собакой", umbrella:"с зонтом", suitcase:"с чемоданом", backpack:"с рюкзаком", handbag:"с сумкой"};
+const TAG_NAMES = {dog:"с собакой", umbrella:"с зонтом", suitcase:"с чемоданом", backpack:"с рюкзаком", handbag:"с сумкой",
+  stroller:"с детской коляской", wheelchair:"на кресле-коляске", scooter:"на самокате"};
+const SECOND_STAGE = new Set(["stroller", "wheelchair", "scooter"]);  // есть, только если прогоны прошли flow classify
 const LAYERS = [["heat","Тепловая карта"],["paths","Пути"],["flows","Потоки между зонами"],["in","Входы"],["out","Выходы"],["breaks","Обрывы треков"],["stops","Остановки"],["scene","Карта сцены"]];
 const ZID = i => D.zones[i] ? D.zones[i].id : "?";
 const st = {layers:new Set(["heat","flows"]), modes:new Set([0]), bins:new Set()};
@@ -401,7 +403,8 @@ function doors() {
 
 function tags() {
   const all = D.tracks.filter(t => binOn(t[0])), walk = all.filter(t => t[1] === 0);
-  const rows = D.tags_order.map((tag, k) => [TAG_NAMES[tag], walk.filter(t => t[8] & (1 << k)).length, walk.length]);
+  const rows = D.tags_order.map((tag, k) => [TAG_NAMES[tag], walk.filter(t => t[8] & (1 << k)).length, walk.length, tag])
+    .filter(r => !SECOND_STAGE.has(r[3]) || D.classified_runs > 0);
   rows.push(["на велосипеде", all.filter(t => t[1] === 1).length, all.length], ["на мотоцикле", all.filter(t => t[1] === 2).length, all.length]);
   if (walk.some(t => t[13] != null))  // группы — по трекам в метрах (эксперимент 011), идут рядом не меньше 4 с
     rows.unshift(["идут одни", walk.filter(t => t[13] === 1).length, walk.length], ["вдвоём", walk.filter(t => t[13] === 2).length, walk.length],

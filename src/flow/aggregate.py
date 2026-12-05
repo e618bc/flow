@@ -20,7 +20,12 @@ from pathlib import Path
 import numpy as np
 
 MODES = ("walking", "bicycle", "motorcycle")
-TAGS = ("dog", "umbrella", "suitcase", "backpack", "handbag")
+TAGS = ("dog", "umbrella", "suitcase", "backpack", "handbag", "stroller", "wheelchair", "scooter")
+# второй этап по трекам (flow classify, эксперимент 009): класс YOLOE на вырезках и порог уверенности —
+# предварительный, уточняется проверкой человеком. Самокат — ещё и скорость трека ≥ 2 м/с: на вырезке модель
+# путает его с ногами, столбами и припаркованными самокатами (замер на m20).
+CLASSIFY_TAGS = {"stroller": ("stroller", 0.2), "wheelchair": ("wheelchair", 0.3), "scooter": ("kick scooter", 0.15)}
+SCOOTER_MIN_SPEED = 2.0
 GRID = (96, 54)  # клетки тепловой карты по ширине и высоте кадра
 STOP_MIN_S = 5.0  # остановка — стоял на месте хотя бы столько
 STOP_RADIUS_H = 0.35  # «на месте» — в пределах этой доли роста человека
@@ -40,6 +45,7 @@ class Run:
     fps: float
     frame_size: tuple[int, int]
     tracks: list[dict]
+    classified: dict[int, dict[str, float]] | None = None  # трек → уверенность второго этапа; None — не считали
 
 
 def load_runs(run_dirs: list[Path]) -> list[Run]:
@@ -52,8 +58,11 @@ def load_runs(run_dirs: list[Path]) -> list[Run]:
         wall0 = datetime.fromisoformat(s["start_wall"]) if s.get("start_wall") else datetime(2000, 1, 1)
         start = wall0 + timedelta(seconds=s.get("start_s", 0.0))
         tracks = [json.loads(line) for line in (d / "tracks.jsonl").read_text(encoding="utf-8").splitlines() if line]
+        cf = d / "classify.jsonl"
+        classified = {r["track_id"]: r["scores"] for r in map(json.loads, cf.read_text(encoding="utf-8").splitlines())} \
+            if cf.exists() else None
         runs.append(Run(d, wall0, (start, start + timedelta(seconds=s["video_seconds"])), s["fps"],
-                        tuple(s["frame_size"]), tracks))
+                        tuple(s["frame_size"]), tracks, classified))
     return sorted(runs, key=lambda r: r.observed[0])
 
 
@@ -266,7 +275,14 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
             mode = tr.get("mode", "walking")
             mi = MODES.index(mode) if mode in MODES else 0
             b["counts"][MODES[mi]] += 1
-            for tag in tr.get("tags", []):
+            speed = None if cal is None or mi != 0 else _round(track_speed(tr["path"], cal, speed_min_h))
+            tags = list(tr.get("tags", []))
+            if r.classified is not None and mi == 0:
+                sc = r.classified.get(tr.get("track_id"), {})
+                for tag, (cls, thr) in CLASSIFY_TAGS.items():
+                    if sc.get(cls, 0.0) >= thr and (tag != "scooter" or (speed or 0.0) >= SCOOTER_MIN_SPEED):
+                        tags.append(tag)
+            for tag in tags:
                 if tag in b["tags"]:
                     b["tags"][tag] += 1
             a, d = tr["appear"], tr["disappear"]
@@ -274,11 +290,11 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
                 b["durations"].append(tr["duration_s"])
                 b["dir"]["down" if d["y"] > a["y"] else "up"] += 1
             rs = road_share(tr["path"], road)
-            mask = sum(1 << k for k, tag in enumerate(TAGS) if tag in tr.get("tags", []))
+            mask = sum(1 << k for k, tag in enumerate(TAGS) if tag in tags)
             compact.append([bi, mi, round(a["x"], 4), round(a["y"], 4), round(d["x"], 4), round(d["y"], 4),
                             round(tr["duration_s"], 1), None if rs is None else round(rs, 2), mask,
                             zs.classify(a), zs.classify(d), zs.doors_passed(tr["path"]),
-                            None if cal is None or mi != 0 else _round(track_speed(tr["path"], cal, speed_min_h)),
+                            speed,
                             group.get(tr.get("track_id")) if mi == 0 else None])
             for _, x, y, _h in tr["path"]:
                 cell = min(int(y * gy), gy - 1) * gx + min(int(x * gx), gx - 1)
@@ -331,6 +347,7 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
         "far_h": FAR_H,
         "bins": bins,
         "tags_order": list(TAGS),
+        "classified_runs": sum(r.classified is not None for r in runs),
         "modes": list(MODES),
         "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв), входы рядом, скорость м/с, размер группы
         "scene": scene is not None,
