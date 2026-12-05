@@ -3,6 +3,7 @@
 import threading
 
 from flow.live import (
+    HlsStream,
     Latest,
     LiveStats,
     PlayoutClock,
@@ -47,6 +48,26 @@ def test_clock_restarts_on_jumps_and_never_goes_back():
     d2 = c.due(50.0, now=0.3)  # пропущенные куски: метки прыгнули вперёд — не ждём 45 с
     assert d2 == 0.3 and c.epoch == 3
     assert c.due(50.0, now=0.3) >= d2
+
+
+def test_clock_reports_how_late_a_frame_is():
+    c = PlayoutClock(max_behind=2.0)
+    c.due(0.0, now=0.0)
+    c.due(1.0, now=1.3)
+    assert abs(c.late - 0.3) < 1e-9
+    c.due(2.0, now=40.0)  # поток стоял: кадр опоздал на 38 с — живым его не показывают
+    assert abs(c.late - 38.0) < 1e-9
+    c.due(2.2, now=40.2)
+    assert c.late < 1e-9
+
+
+def test_hls_stream_ends_once_and_keeps_the_reason():
+    hls = HlsStream("http://127.0.0.1:9/live.m3u8", timeout=5.0)  # порт закрыт: соединение отклонено сразу
+    buf = bytearray(16)
+    assert hls.readinto(buf) == 0
+    assert hls.error and "плейлист" in hls.error
+    assert hls.readinto(buf) == 0  # после конца — сразу конец, без нового ожидания
+    hls.close()
 
 
 def test_latest_keeps_only_newest_value():

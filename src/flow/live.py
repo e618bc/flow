@@ -46,6 +46,8 @@ ASSETS = Path(__file__).parent / "assets"
 YTDLP_FORMAT = "best[height<=1080]/bestvideo[height<=1080]"  # у трансляций YouTube только видео без звука
 SAMPLE_X = 2  # поток чтения выдаёт кадры вдвое чаще анализа: обработка берёт самый свежий
 STATS_WINDOW_S = 10.0  # кадры в секунду и задержка — за последние столько секунд
+STALE_S = 5.0  # кадр, опоздавший к своему времени больше этого, — хвост зависшего потока, не показываем
+NO_FRAMES_S = 3.0  # дольше без кадров — на странице «нет новых кадров»
 OUT_WIDTH = 1280
 JPEG_QUALITY = 80
 
@@ -169,7 +171,7 @@ def pick_variant(variants: list[tuple[int, int, str]], max_height: int = 1080) -
     return max(fit)[2] if fit else min(variants)[2]
 
 
-def _get(url: str, timeout: float = 15.0) -> bytes:
+def _get(url: str, timeout: float = 8.0) -> bytes:
     # плейлист трансляции YouTube хранит весь эфир (до часа, мегабайты), сжатый — в 70 раз меньше
     req = urllib.request.Request(url, headers={"User-Agent": "flow-live", "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -187,7 +189,7 @@ class HlsStream(io.RawIOBase):
     и прыгаем к живому краю — очередь не копится.
     """
 
-    def __init__(self, url: str, start_s: float = 3.0, max_behind_s: float = 6.0, timeout: float = 20.0,
+    def __init__(self, url: str, start_s: float = 3.0, max_behind_s: float = 6.0, timeout: float = 10.0,
                  workers: int = 4):
         super().__init__()
         self.url, self.start_s, self.max_behind_s, self.timeout = url, start_s, max_behind_s, timeout
@@ -197,6 +199,7 @@ class HlsStream(io.RawIOBase):
         self.reading_wall: float | None = None  # реальное время куска, который сейчас читает декодер
         self.skipped_s = 0.0
         self.error: str | None = None
+        self._eof = False  # конец отдан декодеру: дальше сразу 0, без нового ожидания
         self._stop = threading.Event()
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="hls-get")
         threading.Thread(target=self._fetch, daemon=True, name="hls-playlist").start()
@@ -207,15 +210,16 @@ class HlsStream(io.RawIOBase):
 
     def readinto(self, b) -> int:
         while not len(self.buf):
-            if self._stop.is_set():
+            if self._stop.is_set() or self._eof:
                 return 0
             self._drop_backlog()
             try:
                 item = self.chunks.get(timeout=self.timeout)
             except queue.Empty:
+                item = None
                 self.error = self.error or f"нет данных {self.timeout:.0f} с"
-                return 0
             if item is None:
+                self._eof = True
                 return 0
             self.buf, self.reading_wall = memoryview(item[0]), item[1]
         n = min(len(b), len(self.buf))
@@ -242,6 +246,7 @@ class HlsStream(io.RawIOBase):
     def _fetch(self) -> None:
         """Плейлист: перечитываем и ставим новые куски на загрузку, не дожидаясь, пока скачаются прежние."""
         url, next_seq, init_sent = self.url, None, False
+        fresh = time.monotonic()  # когда в плейлисте последний раз появился новый кусок
         try:
             while not self._stop.is_set():
                 t0 = time.monotonic()
@@ -269,6 +274,10 @@ class HlsStream(io.RawIOBase):
                     next_seq = s.seq + 1
                 if pl.ended and (not segs or next_seq is None or next_seq > segs[-1].seq):
                     break
+                if new:
+                    fresh = t0
+                elif t0 - fresh > max(8.0, 4 * pl.target):  # эфир встал или сервер отдаёт старый плейлист
+                    raise TimeoutError(f"плейлист не обновляется {t0 - fresh:.0f} с")
                 wait = max(pl.target, 1.0) if new else pl.target / 2
                 self._stop.wait(max(0.0, wait - (time.monotonic() - t0)))
         except Exception as e:  # сеть, устаревшая ссылка — источник переподключится
@@ -331,9 +340,11 @@ class PlayoutClock:
         self.last_due = -math.inf
         self.epoch = 0  # растёт, когда метки источника скачут
         self.resyncs = 0  # сколько раз догоняли, отстав
+        self.late = 0.0  # насколько опоздал последний кадр к своему времени, с
 
     def due(self, t: float, now: float) -> float:
         d = None if self.anchor is None else self.anchor[1] + t - self.anchor[0]
+        self.late = 0.0 if d is None else max(0.0, now - d)
         if d is None or t < self.last_t - 1e-6 or d - now > self.max_ahead:
             self.anchor, d = (t, now), now
             self.epoch += 1
@@ -384,8 +395,10 @@ class FrameSource:
         self.stop = threading.Event()
         self.reconnects = 0
         self.resyncs = 0
+        self.stale = 0  # кадры, опоздавшие больше STALE_S (хвост зависшего потока), — не показываем
         self.hls_skipped_s = 0.0
-        self.source_fps: float | None = None
+        self.last_frame = time.monotonic()  # когда пришёл последний кадр
+        self.error: str | None = None  # причина последнего обрыва
         self._thread = threading.Thread(target=self._run, daemon=True, name="source")
 
     def start(self) -> None:
@@ -398,14 +411,14 @@ class FrameSource:
     def _run(self) -> None:
         delay = 1.0
         while not self.stop.is_set():
-            got = 0
+            got, self.error = 0, None
             try:
                 self.status = "подключение к источнику"
                 got = self._read_once()
                 if self.is_file:
                     self.status = "запись закончилась"
                     break
-                self.status = "поток прервался, переподключаюсь"
+                self.status = f"поток прервался ({self.error or 'конец потока'}), переподключаюсь"[:300]
             except Exception as e:
                 self.status = f"ошибка источника, переподключаюсь: {type(e).__name__}: {e}"[:300]
                 if self.is_file:
@@ -428,6 +441,9 @@ class FrameSource:
                         break
                     now = time.monotonic()
                     due = clock.due(f.t, now)
+                    if clock.late > STALE_S:  # кадр из прошлого (поток стоял) — живым его не выдаём
+                        self.stale += 1
+                        continue
                     while (wait := due - time.monotonic()) > 0 and not self.stop.is_set():
                         time.sleep(min(wait, 0.2))
                     capture = None
@@ -438,14 +454,14 @@ class FrameSource:
                             capture = cap_anchor[1] + f.t - cap_anchor[0]
                         self.hls_skipped_s = hls.skipped_s
                     self.latest.put(Captured(f.image, due, capture))
+                    self.last_frame = time.monotonic()
                     if n == 0:
                         self.status = "идёт"
                     n += 1
                     self.resyncs = clock.resyncs
         finally:
             if hls is not None:
-                if hls.error:
-                    self.status = f"поток HLS: {hls.error}"[:300]
+                self.error = hls.error
                 hls.close()
         return n
 
@@ -546,9 +562,12 @@ class LiveSession:
 
     def info(self) -> dict:
         s = self.source
-        return {"title": self.title, "source": source_label(self.uri), "status": s.status,
+        status, idle = s.status, time.monotonic() - s.last_frame
+        if status == "идёт" and idle > NO_FRAMES_S:
+            status = f"нет новых кадров {idle:.0f} с"
+        return {"title": self.title, "source": source_label(self.uri), "status": status,
                 "detector": self.detector.name, "device": self.detector.device, "target_fps": self.fps,
-                "frame_size": list(self.size), "reconnects": s.reconnects, "resyncs": s.resyncs,
+                "frame_size": list(self.size), "reconnects": s.reconnects, "resyncs": s.resyncs, "stale": s.stale,
                 "hls_skipped_s": round(s.hls_skipped_s, 1), "max_gap_s": self.stitch.max_gap_s}
 
     def snapshot(self) -> dict:
