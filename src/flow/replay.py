@@ -14,9 +14,18 @@ from flow.tracking import PersonTracker, StitchConfig, Track, TrackerConfig
 
 
 def load_person_frames(run_dir: Path, min_conf: float = 0.1) -> tuple[list[tuple[float, Detections]], tuple[int, int]]:
+    """Кадры прогона только с людьми — для подбора трекера и сшивания."""
+    return load_frames(run_dir, min_conf, person_only=True)
+
+
+def load_frames(run_dir: Path, min_conf: float = 0.1,
+                person_only: bool = False) -> tuple[list[tuple[float, Detections]], tuple[int, int]]:
+    """Все кадры прогона с сохранёнными детекциями (включая пустые кадры) и размер кадра."""
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     df = pd.read_parquet(run_dir / "detections.parquet")
-    df = df[(df.cls == PERSON) & (df.conf >= min_conf)]
+    df = df[df.conf >= min_conf]
+    if person_only:
+        df = df[df.cls == PERSON]
     times = pd.read_parquet(run_dir / "detections.parquet", columns=["frame", "t"]).drop_duplicates("frame")
     by_frame = {f: g for f, g in df.groupby("frame")}
     frames = []
@@ -59,3 +68,38 @@ def iter_points(tracks: list[Track]) -> Iterator[tuple[int, float, float, float]
         for p in tr.points:
             x, y = p.foot
             yield tr.track_id, p.t, x, y
+
+
+def retrack_run(run_dir: Path, tracker: TrackerConfig | None = None, stitch: StitchConfig | None = None) -> dict:
+    """Пересчитать треки прогона по сохранённым детекциям с текущими настройками, с признаками.
+
+    Исходный `tracks.jsonl` один раз сохраняется как `tracks_run.jsonl`. Видео не нужно.
+    """
+    from dataclasses import asdict
+
+    from flow.pipeline import MIN_TRACK_POINTS, track_frame, track_record
+
+    summary_path = run_dir / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    tracker = tracker or TrackerConfig(fps=summary["fps"])
+    stitch = stitch or StitchConfig()
+    frames, (w, h) = load_frames(run_dir)
+    pt = PersonTracker(w, h, tracker, stitch)
+    done: list[Track] = []
+    for t, dets in frames:
+        done += track_frame(pt, t, dets)
+    done += pt.flush()
+    done = [tr for tr in done if len(tr.points) >= MIN_TRACK_POINTS]
+    done.sort(key=lambda tr: tr.first.t)
+    original = run_dir / "tracks.jsonl"
+    backup = run_dir / "tracks_run.jsonl"
+    if original.exists() and not backup.exists():
+        original.rename(backup)
+    with open(original, "w", encoding="utf-8") as f:
+        for tr in done:
+            f.write(json.dumps(track_record(tr, w, h, stitch.edge_margin)) + "\n")
+    summary.update({"tracks": len(done), "stitched": pt.stats["stitched"], "raw_tracks": pt.stats["raw_tracks"],
+                    "tracker": asdict(tracker), "stitch": asdict(stitch), "retracked": True})
+    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"run": str(run_dir), "tracks": len(done), "stitched": pt.stats["stitched"]}
+

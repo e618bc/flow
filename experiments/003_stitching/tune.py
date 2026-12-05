@@ -61,7 +61,10 @@ def main() -> None:
     frames, size = load_person_frames(args.run_dir)
     W, H = size
     answers = json.loads(args.review.read_text(encoding="utf-8"))["answers"]
-    orig = {str(t["track_id"]): t for t in map(json.loads, (args.run_dir / "tracks.jsonl").open(encoding="utf-8"))}
+    # отметки человека ставились на треки исходного прогона; после `flow retrack` они в tracks_run.jsonl
+    orig_file = args.run_dir / "tracks_run.jsonl"
+    orig_file = orig_file if orig_file.exists() else args.run_dir / "tracks.jsonl"
+    orig = {str(t["track_id"]): t for t in map(json.loads, orig_file.open(encoding="utf-8"))}
     chosen = clean_tracks(retrack(frames, size, tcfg, StitchConfig()), 8.0, 40)
 
     rows = []

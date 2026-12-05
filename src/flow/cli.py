@@ -39,7 +39,16 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("run_dir", type=Path, help="папка прогона")
     r.add_argument("--sample", type=int, default=60, help="сколько треков показать")
 
+    rt = sub.add_parser("retrack", help="пересчитать треки по сохранённым детекциям с текущими настройками")
+    rt.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов (можно несколько, например runs/day/h*)")
+
     args = parser.parse_args(argv)
+    if args.command == "retrack":
+        from flow.replay import retrack_run
+
+        for d in args.run_dirs:
+            if (d / "summary.json").exists():
+                print(json.dumps(retrack_run(d), ensure_ascii=False), flush=True)
     if args.command == "review":
         from flow.review import build
 
