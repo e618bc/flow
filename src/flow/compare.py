@@ -172,8 +172,8 @@ def _page(comparisons: list[Comparison], stats: dict, start_wall: datetime | Non
             rows.append(
                 f'<div class="clip" data-q="{qid}"><h3>Кусок {esc(clip.key)}: {when}{clip.duration_s:.0f} с'
                 f'{" — " + esc(clip.note) if clip.note else ""}</h3>'
-                f'<div class="ctl"><button class="play">▶ играть вместе</button> <button class="back">⟲ −3 с</button> '
-                f'<button class="restart">⏮ сначала</button> скорость <select class="rate"><option>0.5</option>'
+                f'<div class="ctl"><button class="play">Играть вместе</button> <button class="back">Назад 3 с</button> '
+                f'<button class="restart">Сначала</button> скорость <select class="rate"><option>0.5</option>'
                 f'<option selected>1</option><option>2</option></select> <span class="time"></span></div>'
                 f'<div class="row n{n}">{vids}</div>'
                 f'<div class="opts">{choices}</div>'
@@ -234,9 +234,9 @@ document.querySelectorAll('.clip').forEach(c => {{
   }};
   const play = () => {{
     players.forEach(p => {{ if (p !== c) p.pauseAll(); }});  // играет только один кусок
-    sync(true); vids.forEach(v => v.play()); btn.textContent = '⏸ пауза';
+    sync(true); vids.forEach(v => v.play()); btn.textContent = 'Пауза';
   }};
-  const pause = () => {{ vids.forEach(v => v.pause()); btn.textContent = '▶ играть вместе'; }};
+  const pause = () => {{ vids.forEach(v => v.pause()); btn.textContent = 'Играть вместе'; }};
   c.pauseAll = pause;
   players.push(c);
   btn.onclick = () => vids[0].paused ? play() : pause();

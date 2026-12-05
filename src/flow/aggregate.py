@@ -4,7 +4,8 @@
 «10 минут каждого часа» и сплошная запись сравнивались честно):
 - поток: сколько людей, велосипедистов, мотоциклистов; направления движения;
 - время в кадре (медиана) и остановки — где люди задерживаются;
-- точки появления и исчезновения, «ворота» — места, где они скапливаются, и потоки между воротами;
+- зоны входа и выхода (края кадра, дальний конец улицы, двери) и потоки между ними; конец трека
+  вне зон — обрыв (дерево, столб, человек заслонил), а не вход или выход;
 - тепловая карта — где люди проводят время;
 - признаки: с собакой, с зонтом, с чемоданом, с рюкзаком или сумкой.
 """
@@ -23,7 +24,8 @@ TAGS = ("dog", "umbrella", "suitcase", "backpack", "handbag")
 GRID = (96, 54)  # клетки тепловой карты по ширине и высоте кадра
 STOP_MIN_S = 5.0  # остановка — стоял на месте хотя бы столько
 STOP_RADIUS_H = 0.35  # «на месте» — в пределах этой доли роста человека
-N_GATES = 8
+AUTO_ZONES = 6  # сколько зон предложить автоматически, если для камеры их не нарисовали
+BOUNDARY_H = 0.07  # конец трека, где человек мельче этого, — уход вдаль, а не обрыв
 # Зона учёта: человека считаем, только если хоть раз видели его не мелким. Обрывки треков вдали,
 # где детектор видит плохо (эксперимент 003), иначе раздувают счёт: один человек — несколько обрывков.
 FAR_H = 0.06  # доля высоты кадра
@@ -110,6 +112,54 @@ def kmeans(points: np.ndarray, k: int, seed: int = 0, iters: int = 50) -> tuple[
     return centers, labels
 
 
+def in_polygon(x: float, y: float, poly: list[list[float]]) -> bool:
+    """Точка внутри многоугольника (лучом)."""
+    inside = False
+    for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            inside = not inside
+    return inside
+
+
+def is_boundary(e: dict) -> bool:
+    """Конец трека у края кадра или вдали — человек вошёл в кадр или вышел из него."""
+    return bool(e["at_edge"]) or e["h"] < BOUNDARY_H
+
+
+class Zones:
+    """Зоны входа и выхода камеры. Нарисованные (camera.json, "zones") или предложенные по концам треков.
+
+    Конец трека относится к зоне, если лежит в её многоугольнике; у нарисованных зон конец у края
+    кадра вне всех зон — зона «другие края». Конец посреди кадра вне зон — обрыв (-1). Без разметки
+    уходом вдаль считается и конец, где человек мельче BOUNDARY_H.
+    """
+
+    def __init__(self, drawn: list[dict], ends: list[dict]):
+        self.drawn = bool(drawn)
+        if drawn:
+            self.zones = [{"id": z["id"], "name": z["name"], "polygon": z["polygon"]} for z in drawn]
+            self.zones.append({"id": "X", "name": "другие края кадра", "polygon": None})
+            self.centers = None
+        else:  # предложение: группы концов треков у края кадра и вдали; концы посреди кадра не участвуют
+            pts = np.array([[e["x"], e["y"]] for e in ends if is_boundary(e)])
+            self.centers = kmeans(pts, AUTO_ZONES)[0] if len(pts) >= AUTO_ZONES else np.zeros((0, 2))
+            self.zones = [{"id": chr(65 + i), "name": f"зона {chr(65 + i)}", "polygon": None}
+                          for i in range(len(self.centers))]
+
+    def classify(self, e: dict) -> int:
+        if self.drawn:
+            # ступни у края кадра лежат ровно на 0 или 1 — на границе многоугольника; сдвигаем внутрь кадра
+            x, y = min(max(e["x"], 1e-4), 1 - 1e-4), min(max(e["y"], 1e-4), 1 - 1e-4)
+            for i, z in enumerate(self.zones[:-1]):
+                if in_polygon(x, y, z["polygon"]):
+                    return i
+            # даль задают сами нарисованные зоны; мелкий человек вне них — чаще обрыв за деревом, чем уход вдаль
+            return len(self.zones) - 1 if e["at_edge"] else -1
+        if not is_boundary(e) or not len(self.centers):
+            return -1
+        return int(((self.centers - np.array([e["x"], e["y"]])) ** 2).sum(1).argmin())
+
+
 SCENE_CLASSES = ("other", "road", "walkable", "building", "door", "vegetation", "vehicle")  # как в эксперименте 002
 ROAD = 1
 ROAD_SHARE = 0.3  # «шёл по проезжей части» — хотя бы такая доля точек пути на дороге
@@ -132,7 +182,8 @@ def road_share(path: list[list[float]], road: np.ndarray | None) -> float | None
     return float(np.mean(on)) if on else 0.0
 
 
-def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = None) -> dict:
+def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = None,
+              zones: list[dict] | None = None) -> dict:
     scene = None
     if scene_path is not None and scene_path.exists():
         import cv2
@@ -161,9 +212,11 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
 
     gx, gy = GRID
     heat = [dict() for _ in range(n_bins)]  # bin → {"mode:cell": секунды}
-    endpoints, stops, paths = [], [], [[] for _ in range(n_bins)]
-    walking_ends = []
-    compact = []  # по учтённому треку: [бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки-биты]
+    stops, paths = [], [[] for _ in range(n_bins)]
+    zs = Zones(zones or [], [e for r in runs for tr in r.tracks if max(p[3] for p in tr["path"]) >= FAR_H
+                             for e in (tr["appear"], tr["disappear"])])
+    # по учтённому треку: [бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки-биты, зона0, зона1]
+    compact = []
     for r in runs:
         dt = 1.0 / r.fps
         for tr in r.tracks:
@@ -185,13 +238,11 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
             if mi == 0:
                 b["durations"].append(tr["duration_s"])
                 b["dir"]["down" if d["y"] > a["y"] else "up"] += 1
-                walking_ends.append((a["x"], a["y"], d["x"], d["y"]))
             rs = road_share(tr["path"], road)
             mask = sum(1 << k for k, tag in enumerate(TAGS) if tag in tr.get("tags", []))
             compact.append([bi, mi, round(a["x"], 4), round(a["y"], 4), round(d["x"], 4), round(d["y"], 4),
-                            round(tr["duration_s"], 1), None if rs is None else round(rs, 2), mask])
-            endpoints.append([round(a["x"], 4), round(a["y"], 4), 0, bi, mi, int(a["at_edge"])])
-            endpoints.append([round(d["x"], 4), round(d["y"], 4), 1, bi, mi, int(d["at_edge"])])
+                            round(tr["duration_s"], 1), None if rs is None else round(rs, 2), mask,
+                            zs.classify(a), zs.classify(d)])
             for _, x, y, _h in tr["path"]:
                 cell = min(int(y * gy), gy - 1) * gx + min(int(x * gx), gx - 1)
                 key = f"{mi}:{cell}"
@@ -207,29 +258,25 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
         if len(ps) > PATHS_PER_BIN:
             paths[i] = [ps[j] for j in sorted(rng.choice(len(ps), PATHS_PER_BIN, replace=False))]
 
-    # ворота: где скапливаются точки появления и исчезновения пешеходов; потоки между ними
-    gates, od = [], []
-    if len(walking_ends) >= N_GATES:
-        ends = np.array(walking_ends)
-        pts = np.concatenate([ends[:, :2], ends[:, 2:]])
-        centers, labels = kmeans(pts, N_GATES)
-        n = len(ends)
-        la, ld = labels[:n], labels[n:]
-        for g, (cx, cy) in enumerate(centers):
-            gates.append({"id": g, "x": round(float(cx), 4), "y": round(float(cy), 4),
-                          "appear": int((la == g).sum()), "disappear": int((ld == g).sum())})
-        counts = np.zeros((len(centers), len(centers)), int)
-        for i, j in zip(la, ld):
-            counts[i, j] += 1
-        od = [[int(i), int(j), int(counts[i, j])] for i in range(len(centers)) for j in range(len(centers)) if counts[i, j]]
-        od.sort(key=lambda x: -x[2])
-        # ворота для каждого учтённого трека (любого вида) — ближайший центр к его началу и концу
-        for c in compact:
-            for xy in ((c[2], c[3]), (c[4], c[5])):
-                c.append(int(((centers - np.array(xy)) ** 2).sum(1).argmin()))
-    else:
-        for c in compact:
-            c += [-1, -1]
+    # зоны: где люди входят в кадр и выходят из него; потоки — только между зонами
+    for i, z in enumerate(zs.zones):
+        a_pts = [(c[2], c[3]) for c in compact if c[9] == i]
+        d_pts = [(c[4], c[5]) for c in compact if c[10] == i]
+        if z["polygon"]:  # подпись — в центре многоугольника, прижатом к кадру
+            cx, cy = np.mean(z["polygon"], 0)
+        elif a_pts or d_pts:
+            cx, cy = np.mean(a_pts + d_pts, 0)
+        else:
+            cx, cy = (zs.centers[i] if zs.centers is not None and i < len(zs.centers) else (0.5, 0.5))
+        z.update(x=round(float(np.clip(cx, 0.02, 0.98)), 4), y=round(float(np.clip(cy, 0.03, 0.97)), 4),
+                 appear=len(a_pts), disappear=len(d_pts))
+    counts = np.zeros((len(zs.zones), len(zs.zones)), int)
+    for c in compact:
+        if c[9] >= 0 and c[10] >= 0:
+            counts[c[9], c[10]] += 1
+    od = sorted(([int(i), int(j), int(counts[i, j])] for i, j in zip(*np.nonzero(counts))), key=lambda x: -x[2])
+    breaks = {"appear": sum(c[9] < 0 for c in compact), "disappear": sum(c[10] < 0 for c in compact),
+              "complete": sum(c[9] >= 0 and c[10] >= 0 for c in compact)}
 
     for b in bins:
         durs = b.pop("durations")
@@ -243,17 +290,17 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
         "period": {"start": t0.isoformat(), "end": t1.isoformat(), "observed_s": round(observed_s), "bin_s": step,
                    "runs": len(runs)},
         "totals": {**total, "stops": len(stops), "tags": {t: sum(b["tags"][t] for b in bins) for t in TAGS},
-                   "far_fragments": sum(b["far_fragments"] for b in bins)},
+                   "far_fragments": sum(b["far_fragments"] for b in bins), **breaks},
         "far_h": FAR_H,
         "bins": bins,
         "tags_order": list(TAGS),
         "modes": list(MODES),
-        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, ворота0, ворота1
+        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв)
         "scene": scene is not None,
         "grid": list(GRID),
         "heat": [[[int(k.split(":")[0]), int(k.split(":")[1]), round(v, 1)] for k, v in h.items()] for h in heat],
-        "endpoints": endpoints,
-        "gates": gates,
+        "zones": zs.zones,
+        "zones_drawn": zs.drawn,
         "od": od,
         "stops": stops,
         "paths": paths,

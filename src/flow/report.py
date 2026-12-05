@@ -69,7 +69,7 @@ def build(run_dirs: list[Path], out: Path, camera_dir: Path | None = None) -> Pa
     if camera_dir is not None and (camera_dir / "camera.json").exists():
         camera = json.loads((camera_dir / "camera.json").read_text(encoding="utf-8"))
     scene = camera_dir / "scene.png" if camera_dir is not None else None
-    agg = aggregate(run_dirs, camera.get("name", ""), scene)
+    agg = aggregate(run_dirs, camera.get("name", ""), scene, camera.get("zones"))
     agg["camera"].update(camera)
     summaries = [json.loads((d / "summary.json").read_text(encoding="utf-8")) for d in run_dirs if (d / "summary.json").exists()]
     agg["method"] = {"detector": summaries[0].get("detector"), "device": summaries[0].get("device"),
@@ -154,7 +154,7 @@ footer{color:var(--z500);font-size:11px;margin-top:12px;display:flex;gap:24px;fl
    <div class="bar" style="margin:6px 0 0"><button id="allTime" class="on">Весь период</button><span class="hint" id="selInfo" style="margin:6px 0 0 8px"></span></div></div>
   <div class="panel"><h3>Направления</h3><div class="split" id="dirSplit"></div><svg id="dirChart" width="100%" height="90"></svg>
    <div class="hint">Выше оси — к камере, ниже — от камеры. Утром и вечером направления меняются местами — так видно, куда идут на работу и обратно.</div></div>
-  <div class="panel"><h3>Откуда и куда</h3><div class="rows" id="od"></div><div class="hint" id="odHint"></div></div>
+  <div class="panel"><h3>Откуда и куда, между зонами</h3><div class="rows" id="od"></div><div class="hint" id="odHint"></div></div>
  </div>
 </div>
 <section class="services" id="services"></section>
@@ -166,8 +166,8 @@ const BG = "__BG__", SCENE = "__SCENE__";
 const MODE_NAMES = {walking:"Пешеходы", bicycle:"Велосипеды", motorcycle:"Мотоциклы"};
 const MODE_COLORS = ["#fafafa","#38bdf8","#fbbf24"];
 const TAG_NAMES = {dog:"с собакой", umbrella:"с зонтом", suitcase:"с чемоданом", backpack:"с рюкзаком", handbag:"с сумкой"};
-const LAYERS = [["heat","Тепловая карта"],["paths","Пути"],["in","Появления"],["out","Исчезновения"],["stops","Остановки"],["flows","Потоки"],["scene","Карта сцены"]];
-const GATE = i => String.fromCharCode(65 + i);
+const LAYERS = [["heat","Тепловая карта"],["paths","Пути"],["flows","Потоки между зонами"],["in","Входы"],["out","Выходы"],["breaks","Обрывы треков"],["stops","Остановки"],["scene","Карта сцены"]];
+const ZID = i => D.zones[i] ? D.zones[i].id : "?";
 const st = {layers:new Set(["heat","flows"]), modes:new Set([0]), bins:new Set()};
 const fmt = n => n == null ? "–" : (n >= 100 ? Math.round(n).toLocaleString("ru-RU") : (+n.toFixed(1)).toLocaleString("ru-RU"));
 const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "–";
@@ -255,17 +255,22 @@ function drawMap() {
       g.beginPath(); g.moveTo(c[0] * W, c[1] * H); for (let k = 2; k < c.length; k += 2) g.lineTo(c[k] * W, c[k + 1] * H); g.stroke(); }); });
   }
   const tr = sel();
-  if (st.layers.has("in")) { g.fillStyle = "rgba(74,222,128,0.75)"; tr.forEach(t => g.fillRect(t[2] * W - 2, t[3] * H - 2, 4, 4)); }
-  if (st.layers.has("out")) { g.fillStyle = "rgba(248,113,113,0.75)"; tr.forEach(t => g.fillRect(t[4] * W - 2, t[5] * H - 2, 4, 4)); }
+  if (st.layers.has("in")) { g.fillStyle = "rgba(74,222,128,0.8)"; tr.forEach(t => { if (t[9] >= 0) g.fillRect(t[2] * W - 2, t[3] * H - 2, 4, 4); }); }
+  if (st.layers.has("out")) { g.fillStyle = "rgba(248,113,113,0.8)"; tr.forEach(t => { if (t[10] >= 0) g.fillRect(t[4] * W - 2, t[5] * H - 2, 4, 4); }); }
+  if (st.layers.has("breaks")) { g.fillStyle = "rgba(161,161,170,0.85)";
+    tr.forEach(t => { if (t[9] < 0) g.fillRect(t[2] * W - 2, t[3] * H - 2, 4, 4); if (t[10] < 0) g.fillRect(t[4] * W - 2, t[5] * H - 2, 4, 4); }); }
   if (st.layers.has("stops") && st.modes.has(0)) {
     D.stops.forEach(([x, y, d, b]) => { if (!binOn(b)) return;
       g.fillStyle = "rgba(56,189,248,0.35)"; g.strokeStyle = "rgba(56,189,248,0.9)"; g.lineWidth = 1;
       g.beginPath(); g.arc(x * W, y * H, 2 + Math.sqrt(d) * 1.6, 0, 2 * Math.PI); g.fill(); g.stroke(); });
   }
-  if (st.layers.has("flows") && D.gates.length) {
+  if (st.layers.has("flows") && D.zones.length) {
+    D.zones.forEach(z => { if (!z.polygon) return;
+      g.fillStyle = "rgba(250,250,250,0.07)"; g.strokeStyle = "rgba(250,250,250,0.55)"; g.lineWidth = 1; g.setLineDash([4, 3]);
+      g.beginPath(); z.polygon.forEach(([x, y], k) => k ? g.lineTo(x * W, y * H) : g.moveTo(x * W, y * H)); g.closePath(); g.fill(); g.stroke(); g.setLineDash([]); });
     const od = odPairs(tr).filter(p => p.a !== p.b).slice(0, 8), mx = od.length ? od[0].n : 1;
     od.forEach(p => {
-      const A = D.gates[p.a], B = D.gates[p.b], ax = A.x * W, ay = A.y * H, bx = B.x * W, by = B.y * H;
+      const A = D.zones[p.a], B = D.zones[p.b], ax = A.x * W, ay = A.y * H, bx = B.x * W, by = B.y * H;
       const mxp = (ax + bx) / 2, myp = (ay + by) / 2, dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
       const cx = mxp - dy / len * len * 0.18, cy = myp + dx / len * len * 0.18;
       g.strokeStyle = "rgba(251,191,36,0.85)"; g.lineWidth = 1.5 + 9 * p.n / mx;
@@ -274,8 +279,8 @@ function drawMap() {
       g.fillStyle = "rgba(251,191,36,0.95)"; g.beginPath(); g.moveTo(bx, by);
       g.lineTo(bx - ux * s * 1.6 - uy * s, by - uy * s * 1.6 + ux * s); g.lineTo(bx - ux * s * 1.6 + uy * s, by - uy * s * 1.6 - ux * s); g.fill();
     });
-    D.gates.forEach((q, i) => { const x = q.x * W, y = q.y * H; g.fillStyle = "#fafafa"; g.fillRect(x - 10, y - 10, 20, 20);
-      g.fillStyle = "#09090b"; g.font = "700 12px Manrope, system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(GATE(i), x, y + 1); });
+    D.zones.forEach((q, i) => { if (!q.appear && !q.disappear) return; const x = q.x * W, y = q.y * H; g.fillStyle = "#fafafa"; g.fillRect(x - 10, y - 10, 20, 20);
+      g.fillStyle = "#09090b"; g.font = "700 12px Manrope, system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(ZID(i), x, y + 1); });
   }
   legend();
 }
@@ -285,17 +290,18 @@ function legend() {
   const sw = c => `<span class="sw" style="background:${c}"></span>`;
   if (st.layers.has("heat")) items.push(`${sw("linear-gradient(90deg,#7c3aed,#f59e0b,#fef08a)")}где люди проводят больше времени`);
   if (st.layers.has("paths")) items.push(`${sw("#fafafa")}пути пешеходов ${sw("#38bdf8")}велосипедов ${sw("#fbbf24")}мотоциклов`);
-  if (st.layers.has("in")) items.push(`${sw("#4ade80")}где человек появился в кадре`);
-  if (st.layers.has("out")) items.push(`${sw("#f87171")}где исчез`);
+  if (st.layers.has("in")) items.push(`${sw("#4ade80")}где человек вошёл в кадр (в зоне входа)`);
+  if (st.layers.has("out")) items.push(`${sw("#f87171")}где вышел`);
+  if (st.layers.has("breaks")) items.push(`${sw("#a1a1aa")}трек оборвался посреди кадра: заслонило дерево, столб или другой человек`);
   if (st.layers.has("stops")) items.push(`${sw("#38bdf8")}остановки от 5 с, размер — длительность`);
-  if (st.layers.has("flows")) items.push(`${sw("#fbbf24")}главные потоки между воротами A–${GATE(Math.max(D.gates.length - 1, 0))}, толщина — число людей`);
+  if (st.layers.has("flows")) items.push(`${sw("#fbbf24")}главные потоки между зонами входа и выхода, толщина — число людей`);
   if (st.layers.has("scene")) items.push(`${sw("#a855f7")}проезжая часть ${sw("#facc15")}тротуар ${sw("#f43f5e")}здания ${sw("#22c55e")}зелень`);
   document.getElementById("legend").innerHTML = items.map(x => `<span>${x}</span>`).join("");
 }
 
 function odPairs(tr) {
   const m = new Map();
-  tr.forEach(t => { if (t[9] < 0) return; const k = t[9] * 100 + t[10]; m.set(k, (m.get(k) || 0) + 1); });
+  tr.forEach(t => { if (t[9] < 0 || t[10] < 0) return; const k = t[9] * 100 + t[10]; m.set(k, (m.get(k) || 0) + 1); });
   return [...m.entries()].map(([k, n]) => ({a:Math.floor(k / 100), b:k % 100, n})).sort((x, y) => y.n - x.n);
 }
 
@@ -345,9 +351,10 @@ function directions() {
 
 function od() {
   const tr = sel(), pairs = odPairs(tr), moving = pairs.filter(p => p.a !== p.b), same = pairs.filter(p => p.a === p.b).reduce((s, p) => s + p.n, 0);
-  const mx = moving.length ? moving[0].n : 1;
-  document.getElementById("od").innerHTML = moving.slice(0, 7).map(p => `<div><span class="k">${GATE(p.a)} → ${GATE(p.b)}</span><div class="track"><div class="fill" style="width:${100 * p.n / mx}%;background:#fbbf24"></div></div><span class="num">${p.n} · ${pct(p.n, tr.length)}</span></div>`).join("");
-  document.getElementById("odHint").textContent = `Ворота A–${GATE(Math.max(D.gates.length - 1, 0))} — места, где люди чаще всего появляются и исчезают (найдены автоматически по концам треков). Появились и исчезли в одних воротах: ${same} (${pct(same, tr.length)}) — зашли и вышли или трек оборвался.`;
+  const full = pairs.reduce((s, p) => s + p.n, 0), mx = moving.length ? moving[0].n : 1;
+  document.getElementById("od").innerHTML = moving.slice(0, 7).map(p => `<div><span class="k">из ${ZID(p.a)} в ${ZID(p.b)}</span><div class="track"><div class="fill" style="width:${100 * p.n / mx}%;background:#fbbf24"></div></div><span class="num">${p.n} · ${pct(p.n, full)}</span></div>`).join("");
+  const names = D.zones.filter(z => z.appear || z.disappear).map(z => `${z.id} — ${z.name}`).join(", ");
+  document.getElementById("odHint").textContent = `${names}. ${D.zones_drawn ? "Зоны размечены для камеры один раз" : "Зоны предложены автоматически по местам, где люди входят в кадр и уходят вдаль"}. Маршрут целиком (вход и выход в зонах) — у ${full} из ${tr.length} (${pct(full, tr.length)}); остальные треки оборвались посреди кадра. Вошли и вышли в одной зоне: ${same}.`;
 }
 
 function tags() {
@@ -360,7 +367,9 @@ function tags() {
 
 function quality() {
   const t = D.totals, counted = t.walking + t.bicycle + t.motorcycle, m = D.method;
-  const rows = [["учтено треков", fmt(counted)], [`обрывков вдали (рост < ${Math.round(D.far_h * 100)}% кадра), не учтены`, fmt(t.far_fragments)],
+  const rows = [["учтено треков", fmt(counted)], ["маршрут целиком: вход и выход в зонах", pct(t.complete, counted)],
+    ["треков начались посреди кадра (обрыв)", fmt(t.appear)], ["треков кончились посреди кадра (обрыв)", fmt(t.disappear)],
+    [`обрывков вдали (рост < ${Math.round(D.far_h * 100)}% кадра), не учтены`, fmt(t.far_fragments)],
     ["сшито разрывов треков", fmt(m.stitched)], ["детектор", m.detector || "–"], ["кадров в секунду", fmt(m.fps)]];
   document.getElementById("quality").innerHTML = rows.map(([k, v]) => `<div style="grid-template-columns:1fr auto"><span style="color:#a1a1aa">${k}</span><span class="num">${v}</span></div>`).join("");
 }

@@ -38,3 +38,29 @@ def test_rates_are_per_observed_hour(tmp_path):
     b = next(b for b in agg["bins"] if b["counts"]["walking"])
     # 5 человек за наблюдаемые минуты бина — в пересчёте на час
     assert b["per_hour"]["walking"] == round(5 / (b["observed_s"] / 3600), 1)
+
+
+def test_zones_drawn_and_breaks():
+    """Конец трека в нарисованной зоне — вход/выход; у края вне зон — «другие края»; посреди кадра — обрыв."""
+    from flow.aggregate import Zones
+
+    door = {"id": "C", "name": "дверь", "polygon": [[0.4, 0.3], [0.5, 0.3], [0.5, 0.4], [0.4, 0.4]]}
+    zs = Zones([door], [])
+    mid = {"x": 0.6, "y": 0.6, "h": 0.2, "at_edge": False}
+    assert zs.classify({"x": 0.45, "y": 0.35, "h": 0.2, "at_edge": False}) == 0
+    assert zs.classify({"x": 0.99, "y": 0.6, "h": 0.2, "at_edge": True}) == 1  # другие края кадра
+    assert zs.classify({"x": 0.3, "y": 0.1, "h": 0.05, "at_edge": False}) == -1  # мелкий вне зон — обрыв за деревом
+    assert zs.classify(mid) == -1
+    corner = {"id": "F", "name": "угол", "polygon": [[0.9, 0.9], [1.0, 0.9], [1.0, 1.0], [0.9, 1.0]]}
+    assert Zones([corner], []).classify({"x": 1.0, "y": 1.0, "h": 0.2, "at_edge": True}) == 0  # ровно на краю кадра
+
+
+def test_auto_zones_ignore_mid_frame_ends():
+    """Без разметки зоны ищутся только по концам у края кадра и вдали; обрывы посреди кадра их не сдвигают."""
+    from flow.aggregate import Zones
+
+    edge = [{"x": 0.0, "y": 0.5 + 0.01 * k, "h": 0.2, "at_edge": True} for k in range(20)]
+    breaks = [{"x": 0.5, "y": 0.5, "h": 0.2, "at_edge": False} for _ in range(50)]
+    zs = Zones([], edge + breaks)
+    assert all(abs(c[0] - 0.5) > 0.2 or abs(c[1] - 0.5) > 0.2 for c in zs.centers)
+    assert zs.classify(breaks[0]) == -1 and zs.classify(edge[0]) >= 0

@@ -22,14 +22,43 @@ from scipy.optimize import linear_sum_assignment
 from flow.detection import Detections
 
 
+TRACKER_KINDS = ("bytetrack", "bytetrack_biou", "cbiou", "botsort", "ocsort")
+
+
 @dataclass
 class TrackerConfig:
     fps: float = 5.0
     lost_s: float = 2.0  # сколько трекер держит потерянного человека
     activation_conf: float = 0.2
     high_conf: float = 0.3
-    min_iou: float = 0.1
+    min_iou: float = 0.2  # эксперимент 006: при буфере 2 с порог 0,1 чаще отдаёт трек чужой рамке
     min_consecutive: int = 2
+    kind: str = "bytetrack"  # какой трекер из пакета trackers, см. TRACKER_KINDS и эксперимент 006
+
+
+def make_tracker(cfg: TrackerConfig):
+    """Трекер из пакета trackers (Apache-2.0) по настройкам."""
+    import trackers as tk
+    from trackers.utils.state_representations import XCYCWHStateEstimator
+
+    # В пакете trackers буфер задаётся в кадрах при 30 к/с, а не в кадрах нашего потока:
+    # lost_s * fps при 5 к/с давало 10 «кадров» = 0,33 с вместо 2 с (найдено в эксперименте 006).
+    common = dict(lost_track_buffer=max(1, round(cfg.lost_s * 30)), frame_rate=cfg.fps,
+                  minimum_consecutive_frames=cfg.min_consecutive, high_conf_det_threshold=cfg.high_conf)
+    if cfg.kind == "bytetrack":
+        return tk.ByteTrackTracker(**common, track_activation_threshold=cfg.activation_conf,
+                                   minimum_iou_threshold=cfg.min_iou)
+    if cfg.kind == "bytetrack_biou":  # расширенные рамки: перекрытие есть и при быстром движении на 5 к/с
+        return tk.ByteTrackTracker(**common, track_activation_threshold=cfg.activation_conf,
+                                   minimum_iou_threshold=cfg.min_iou,
+                                   state_estimator_class=XCYCWHStateEstimator, iou=tk.BIoU(buffer_ratio=0.3))
+    if cfg.kind == "cbiou":
+        return tk.CBIoUTracker(**common, track_activation_threshold=cfg.activation_conf)
+    if cfg.kind == "botsort":  # камера неподвижна: компенсация движения камеры не нужна
+        return tk.BoTSORTTracker(**common, track_activation_threshold=cfg.activation_conf, enable_cmc=False)
+    if cfg.kind == "ocsort":
+        return tk.OCSORTTracker(**common, minimum_iou_threshold=cfg.min_iou)
+    raise ValueError(f"неизвестный трекер {cfg.kind!r}; есть: {', '.join(TRACKER_KINDS)}")
 
 
 @dataclass
@@ -105,18 +134,9 @@ class PersonTracker:
     """Трекер плюс сшиватель. `update` принимает детекции людей кадра и возвращает законченные треки."""
 
     def __init__(self, width: int, height: int, tracker: TrackerConfig, stitch: StitchConfig):
-        from trackers import ByteTrackTracker
-
         self.width, self.height = width, height
         self.cfg, self.st = tracker, stitch
-        self.byte = ByteTrackTracker(
-            lost_track_buffer=max(1, round(tracker.lost_s * tracker.fps)),
-            frame_rate=tracker.fps,
-            track_activation_threshold=tracker.activation_conf,
-            high_conf_det_threshold=tracker.high_conf,
-            minimum_iou_threshold=tracker.min_iou,
-            minimum_consecutive_frames=tracker.min_consecutive,
-        )
+        self.byte = make_tracker(tracker)
         self.active: dict[int, Track] = {}  # наши треки, которые ещё могут продолжиться
         self.raw_to_track: dict[int, int] = {}  # у сшитого трека несколько номеров трекера
         self._next_id = 1
