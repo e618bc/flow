@@ -83,7 +83,7 @@ uv run flow live "https://www.youtube.com/watch?v=fUsJZTHeZn4"
 uv run flow live "screen:0,120,1280,720"
 ```
 
-Проверено на Windows не было; на Linux под Wayland захват экрана даёт чёрную картинку (ограничение Wayland), под X11 и на Windows работает библиотека `mss`. Канал Кабукитё начинает новую трансляцию каждые 12 часов (в 06:00 и 18:00 по Токио); ссылка на текущую — строка с `is_live` и «Kabukicho Live Camera Stream 2»:
+На Windows захват экрана не проверяли. На Linux под Wayland захват экрана даёт чёрную картинку (ограничение Wayland), под X11 и на Windows работает библиотека `mss`. Канал Кабукитё начинает новую трансляцию каждые 12 часов (в 06:00 и 18:00 по Токио); ссылка на текущую — строка с `is_live` и «Kabukicho Live Camera Stream 2»:
 
 ```
 uvx --from "yt-dlp[default,deno]" yt-dlp --flat-playlist --playlist-end 4 --print "%(id)s %(live_status)s %(title)s" https://www.youtube.com/channel/UChKERpE7Um0Uq1btm_a9g5A/streams
