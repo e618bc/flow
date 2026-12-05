@@ -1,4 +1,12 @@
-"""Командная строка: `flow run <видео или поток> --out runs/<имя>`."""
+"""Командная строка Flow.
+
+Главное:
+    flow analyze ВИДЕО_ИЛИ_ССЫЛКА   всё от видео до статистики (см. flow.analyze)
+    flow app                        приложение статистики в браузере
+    flow live ССЫЛКА                эфир для показа: живой поток с рамками и счётчиками
+
+Отдельные шаги: run, classify, calibrate, stats, report, render, retrack.
+"""
 
 from __future__ import annotations
 
@@ -7,17 +15,45 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from flow.camera import default_data, list_cameras, load
 from flow.pipeline import RunConfig, run
+from flow.tracking import StitchConfig, TrackerConfig
 
 # выбрано в экспериментах 001 и 004: YOLO26s на входе 1280 — самый полный по замеру и лучший глазами
 DEFAULT_WEIGHTS = "weights/yolo26s.pt"
 DEFAULT_IMGSZ = "736x1280"
-from flow.tracking import StitchConfig, TrackerConfig
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="flow", description="Анонимная аналитика пешеходных потоков")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    a = sub.add_parser("analyze", help="всё от видео до статистики: обработать, посчитать, собрать stats.json")
+    a.add_argument("source", nargs="?", default=None,
+                   help="видеофайл, ссылка на YouTube или поток (rtsp://…); без него — видео из списка камеры --camera")
+    a.add_argument("--camera", default=None, help="имя камеры (папка в data/cameras); по умолчанию — из имени файла")
+    a.add_argument("--title", default=None, help="название камеры для приложения: «Калининград, Ленинский пр.»")
+    a.add_argument("--start-time", default=None, help="реальное время начала видео (или --from), 2026-12-04T12:00:00")
+    a.add_argument("--location", default=None, help="координаты камеры ШИРОТА,ДОЛГОТА — для погоды по часам")
+    a.add_argument("--timezone", default=None, help="часовой пояс для погоды, Europe/Kaliningrad")
+    a.add_argument("--from", dest="from_s", type=float, default=0.0, help="с какой секунды видео начать")
+    a.add_argument("--duration", type=float, default=None, help="сколько секунд обработать")
+    a.add_argument("--hours", default=None, help="какие часы суток считать: 0-23, 7-10, 8,12,18")
+    a.add_argument("--sample-minutes", type=float, default=0, help="считать только первые N минут каждого часа")
+    a.add_argument("--workers", type=int, default=None, help="сколько кусков считать одновременно")
+    a.add_argument("--scene", action="store_true", help="карта сцены (тротуар, дорога) — нужен uv sync --extra scene")
+    a.add_argument("--order", choices=("time", "spread"), default="time", help="порядок часов: по времени или вразброс")
+    a.add_argument("--data", type=Path, default=None, help="папка данных (по умолчанию data или $FLOW_DATA)")
+    a.add_argument("flow_args", nargs="*", help="доп. параметры для flow run после --, например -- --fps 5")
+
+    ap = sub.add_parser("app", help="приложение статистики в браузере: список камер → страница камеры")
+    ap.add_argument("--data", type=Path, default=None, help="папка данных (по умолчанию data или $FLOW_DATA)")
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--no-browser", action="store_true", help="не открывать браузер")
+
+    st = sub.add_parser("stats", help="пересчитать stats.json камер (после новых прогонов или правки зон)")
+    st.add_argument("cameras", nargs="*", help="имена камер; по умолчанию все")
+    st.add_argument("--data", type=Path, default=None)
 
     p = sub.add_parser("run", help="обработать видеофайл или поток")
     p.add_argument("uri", help="путь к видео или адрес потока (rtsp://…)")
@@ -34,10 +70,6 @@ def main(argv: list[str] | None = None) -> None:
                    help="самый длинный сшиваемый разрыв, с (он же задержка выдачи трека)")
     p.add_argument("--tile", action="append", default=[], metavar="X1,Y1,X2,Y2",
                    help="доп. область кадра (доли 0…1) для мелких людей вдали; можно несколько")
-
-    r = sub.add_parser("review", help="страница проверки прогона человеком (review.html)")
-    r.add_argument("run_dir", type=Path, help="папка прогона")
-    r.add_argument("--sample", type=int, default=60, help="сколько треков показать")
 
     rt = sub.add_parser("retrack", help="пересчитать треки по сохранённым детекциям с текущими настройками")
     rt.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов или папка камеры целиком (runs/kabukicho2)")
@@ -60,7 +92,7 @@ def main(argv: list[str] | None = None) -> None:
     rn.add_argument("--width", type=int, default=1280)
     ca = sub.add_parser("calibrate", help="автокалибровка камеры по росту и скорости пешеходов: метры и м/с без разметки")
     ca.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов камеры или папка камеры целиком")
-    ca.add_argument("--camera", type=Path, required=True, help="папка камеры в configs/cameras — туда ляжет calibration.json")
+    ca.add_argument("--camera", type=Path, required=True, help="папка камеры (data/cameras/ИМЯ) — туда ляжет calibration.json")
 
     args = parser.parse_args(argv)
     for key in ("run_dirs",):  # папка камеры вместо списка часов: берём все прогоны внутри (на Windows * не раскрывается)
@@ -69,6 +101,29 @@ def main(argv: list[str] | None = None) -> None:
             for d in getattr(args, key):
                 expanded += [d] if (d / "summary.json").exists() else sorted(p.parent for p in d.glob("*/summary.json"))
             setattr(args, key, expanded)
+    if args.command == "analyze":
+        from flow.analyze import analyze
+
+        loc = tuple(float(v) for v in args.location.split(",")) if args.location else None
+        analyze(args.source, args.camera, args.data or default_data(), args.title,
+                datetime.fromisoformat(args.start_time) if args.start_time else None, loc, args.timezone,
+                args.from_s, args.duration, args.hours, args.sample_minutes, args.workers, args.scene,
+                args.order, args.flow_args)
+        return
+    if args.command == "stats":
+        from flow.analyze import write_stats
+
+        data = args.data or default_data()
+        cams = [load(data / "cameras" / n) for n in args.cameras] if args.cameras else list_cameras(data)
+        for cam in cams:
+            if cam.runs():
+                print(write_stats(cam), flush=True)
+        return
+    if args.command == "app":
+        from flow.app import serve
+
+        serve(args.data or default_data(), args.port, open_browser=not args.no_browser)
+        return
     if args.command == "report":
         from flow.report import build as build_report
 
@@ -83,17 +138,9 @@ def main(argv: list[str] | None = None) -> None:
         print(render_run(args.run, args.out, args.start, args.duration, zones, args.width))
         return
     if args.command == "calibrate":
-        from flow.calibration import fit
+        from flow.calibration import save_calibration
 
-        tracks, aspect = [], None
-        for d in args.run_dirs:
-            w, h = json.loads((d / "summary.json").read_text(encoding="utf-8"))["frame_size"]
-            aspect = w / h
-            tracks += [json.loads(x) for x in (d / "tracks.jsonl").read_text(encoding="utf-8").splitlines() if x]
-        cal, rep = fit(tracks, aspect)
-        out = {"calibration": cal.to_dict(), "check": rep, "runs": [d.name for d in args.run_dirs], "tracks": len(tracks)}
-        (args.camera / "calibration.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(json.dumps(out, ensure_ascii=False))
+        print(json.dumps(save_calibration(args.camera, args.run_dirs), ensure_ascii=False))
     if args.command == "classify":
         from flow.classify import classify_run, load_model, review_page
 
@@ -111,10 +158,6 @@ def main(argv: list[str] | None = None) -> None:
         for d in args.run_dirs:
             if (d / "summary.json").exists():
                 print(json.dumps(retrack_run(d), ensure_ascii=False), flush=True)
-    if args.command == "review":
-        from flow.review import build
-
-        print(build(args.run_dir, sample=args.sample))
     if args.command == "run":
         h, w = (int(v) for v in args.imgsz.lower().split("x"))
         cfg = RunConfig(

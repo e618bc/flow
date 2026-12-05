@@ -148,3 +148,13 @@ refresh();
     out = run_dir / "review.html"
     out.write_text(html, encoding="utf-8")
     return out
+
+
+if __name__ == "__main__":
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Страница проверки треков прогона человеком: uv run python -m flow.validation.review ПРОГОН")
+    ap.add_argument("run_dir", type=Path)
+    ap.add_argument("--sample", type=int, default=60, help="сколько треков показать")
+    a = ap.parse_args()
+    print(build(a.run_dir, sample=a.sample))

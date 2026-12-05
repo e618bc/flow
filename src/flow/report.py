@@ -1,9 +1,8 @@
-"""Отчёт для города: одна HTML-страница из прогонов камеры. Открывается в браузере без сервера.
+"""Страница камеры для сотрудника службы: агрегаты по прогонам камеры, фон без людей, шрифт Manrope.
 
-    uv run flow report runs/m20 --camera configs/cameras/bucharest_victoriei --out runs/m20/report.html
-
-Внутри страницы — только агрегаты (числа по времени и месту, обезличенные пути), фон — медианный
-кадр без людей, шрифт Manrope. Фильтры по времени и виду движения пересчитываются в браузере.
+Внутри — только агрегаты (числа по времени и месту, обезличенные пути). Фильтры по времени и виду движения
+пересчитываются в браузере. `compute` считает агрегаты (stats.json), `page` собирает страницу,
+`build` — страница одним файлом.
 """
 
 from __future__ import annotations
@@ -64,7 +63,8 @@ def scene_overlay(scene_path: Path) -> str | None:
     return _b64(buf.tobytes())
 
 
-def build(run_dirs: list[Path], out: Path, camera_dir: Path | None = None) -> Path:
+def compute(run_dirs: list[Path], camera_dir: Path | None = None) -> dict:
+    """Агрегаты по прогонам камеры + настройки камеры, калибровка, погода, как посчитано."""
     camera = {}
     if camera_dir is not None and (camera_dir / "camera.json").exists():
         camera = json.loads((camera_dir / "camera.json").read_text(encoding="utf-8"))
@@ -73,23 +73,47 @@ def build(run_dirs: list[Path], out: Path, camera_dir: Path | None = None) -> Pa
     calibration = json.loads(calib.read_text(encoding="utf-8")) if calib is not None and calib.exists() else None
     agg = aggregate(run_dirs, camera.get("name", ""), scene, camera.get("zones"), calibration)
     agg["calibration"] = calibration
-    agg["camera"].update(camera)
+    agg["camera"].update({k: v for k, v in camera.items() if k != "videos"})
     weather = camera_dir / "weather.json" if camera_dir is not None else None
     agg["weather"] = json.loads(weather.read_text(encoding="utf-8")) if weather is not None and weather.exists() else None
     summaries = [json.loads((d / "summary.json").read_text(encoding="utf-8")) for d in run_dirs if (d / "summary.json").exists()]
     agg["method"] = {"detector": summaries[0].get("detector"), "device": summaries[0].get("device"),
                      "fps": summaries[0].get("fps"), "stitched": sum(s.get("stitched", 0) for s in summaries),
                      "raw_tracks": sum(s.get("raw_tracks", 0) for s in summaries)}
-    own_bg = camera_dir / "background.jpg" if camera_dir is not None else None
-    bg = cv2.imread(str(own_bg)) if own_bg is not None and own_bg.exists() else background(run_dirs)
-    bg_b64 = _b64(cv2.imencode(".jpg", bg, [cv2.IMWRITE_JPEG_QUALITY, 82])[1].tobytes()) if bg is not None else ""
+    agg["runs"] = [d.name for d in run_dirs]
+    agg["has_wall_time"] = any(s.get("start_wall") for s in summaries)
+    return agg
+
+
+def ensure_background(run_dirs: list[Path], camera_dir: Path) -> Path | None:
+    """Кадр без людей для камеры: если его нет — медиана кадров самого людного прогона."""
+    own = camera_dir / "background.jpg"
+    if not own.exists():
+        bg = background(run_dirs)
+        if bg is None:
+            return None
+        cv2.imwrite(str(own), bg, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return own
+
+
+def page(stats: dict, camera_dir: Path | None = None) -> str:
+    """Страница камеры: шаблон + агрегаты + фон + карта сцены. Работает без сервера и без интернета."""
+    bg_path = camera_dir / "background.jpg" if camera_dir is not None else None
+    bg_b64 = _b64(bg_path.read_bytes()) if bg_path is not None and bg_path.exists() else ""
+    scene = camera_dir / "scene.png" if camera_dir is not None else None
     overlay = scene_overlay(scene) if scene is not None and scene.exists() else None
     fonts = {k: _b64((ASSETS / f"manrope-{k}.woff2").read_bytes()) for k in ("latin", "cyrillic")}
-    html = (TEMPLATE.replace("__DATA__", json.dumps(agg, ensure_ascii=False))
+    return (TEMPLATE.replace("__DATA__", json.dumps(stats, ensure_ascii=False))
             .replace("__BG__", bg_b64).replace("__SCENE__", overlay or "")
             .replace("__FONT_LATIN__", fonts["latin"]).replace("__FONT_CYRILLIC__", fonts["cyrillic"]))
+
+
+def build(run_dirs: list[Path], out: Path, camera_dir: Path | None = None) -> Path:
+    """Страница камеры одним файлом — чтобы отправить без приложения."""
+    if camera_dir is not None:
+        ensure_background(run_dirs, camera_dir)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(html, encoding="utf-8")
+    out.write_text(page(compute(run_dirs, camera_dir), camera_dir), encoding="utf-8")
     return out
 
 

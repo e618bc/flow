@@ -14,7 +14,7 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-from flow.compare import Clip, Comparison, Variant, build
+from flow.validation.compare import Clip, Comparison, Variant, build
 
 CLIPS = [  # куски, где на странице 006 человек отметил «все плохо»
     Clip("passing_0270", 270.0, 20.0, "двое расходятся вплотную, деревья посреди тротуара"),

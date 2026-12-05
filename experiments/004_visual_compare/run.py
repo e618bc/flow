@@ -21,7 +21,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from flow.compare import Clip, Comparison, Variant, build
+from flow.validation.compare import Clip, Comparison, Variant, build
 from flow.tracking import StitchConfig
 
 CLIP_S = 20.0

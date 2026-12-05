@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -178,3 +179,18 @@ def track_speed(path: list[list[float]], cal: Calibration, min_h: float = SEG_MI
         return None
     v, _ = speeds(cal, seg)
     return float(np.median(v))
+
+
+def save_calibration(camera_dir: Path, run_dirs: list[Path]) -> dict:
+    """Автокалибровка по трекам прогонов камеры → camera_dir/calibration.json."""
+    import json
+
+    tracks, aspect = [], None
+    for d in run_dirs:
+        w, h = json.loads((d / "summary.json").read_text(encoding="utf-8"))["frame_size"]
+        aspect = w / h
+        tracks += [json.loads(x) for x in (d / "tracks.jsonl").read_text(encoding="utf-8").splitlines() if x]
+    cal, rep = fit(tracks, aspect)
+    out = {"calibration": cal.to_dict(), "check": rep, "runs": [d.name for d in run_dirs], "tracks": len(tracks)}
+    (camera_dir / "calibration.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    return out
