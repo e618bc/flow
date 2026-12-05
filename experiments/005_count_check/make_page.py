@@ -7,6 +7,15 @@
         --video /data/datasets/videos/bucharest_2026-12-04/clips/victoriei_1500_20min.mp4 \
         --start 273 --duration 180 --out runs/count_check
 Открыть runs/count_check/index.html.
+
+Кабукитё (главная камера), 08:01–08:04 — вертикальная линия поперёк улицы у кинотеатра TOHO:
+
+    uv run python experiments/005_count_check/make_page.py \
+        --video /data/datasets/videos/kabukicho_2026-12-04/kabukicho2_2026-12-04_0600jst.mp4 \
+        --start 7260 --duration 180 --out runs/count_check_kab --line 0.30,0.47,0.30,0.98 \
+        --across "поперёк улицы у кинотеатра TOHO" --right "к столбу посередине и правому краю кадра" \
+        --left "к суши-ресторану, к левому краю кадра"
+    uv run python experiments/005_count_check/compare.py answers.json runs/kabukicho2_sample/20261204_0800
 """
 
 from __future__ import annotations
@@ -32,13 +41,18 @@ def main() -> None:
     ap.add_argument("--start", type=float, default=273.0, help="с какой секунды файла")
     ap.add_argument("--duration", type=float, default=180.0)
     ap.add_argument("--out", type=Path, default=Path("runs/count_check"))
+    ap.add_argument("--line", default=",".join(map(str, LINE)), help="x1,y1,x2,y2 — доли кадра")
+    ap.add_argument("--right", default="в сторону камеры, к нижнему правому углу", help="куда «вправо» на этой камере")
+    ap.add_argument("--left", default="от камеры, к дальнему концу улицы", help="куда «влево»")
+    ap.add_argument("--across", default="поперёк тротуара", help="где проходит линия")
     args = ap.parse_args()
+    line = tuple(float(v) for v in args.line.split(","))
     args.out.mkdir(parents=True, exist_ok=True)
 
     writer = None
     for f in read_frames(args.video, 15.0, args.start, args.duration):
         img = cv2.resize(f.image, (1280, 720), interpolation=cv2.INTER_AREA)
-        x1, y1, x2, y2 = LINE
+        x1, y1, x2, y2 = line
         cv2.line(img, (int(x1 * 1280), int(y1 * 720)), (int(x2 * 1280), int(y2 * 720)), (0, 230, 255), 2, cv2.LINE_AA)
         if writer is None:
             writer = VideoWriter(args.out / "clip.mp4", 15.0)
@@ -47,9 +61,10 @@ def main() -> None:
     writer.close()
 
     font = {k: base64.b64encode((ASSETS / f"manrope-{k}.woff2").read_bytes()).decode() for k in ("latin", "cyrillic")}
-    meta = {"video": args.video, "start_s": args.start, "duration_s": args.duration, "line": LINE}
+    meta = {"video": args.video, "start_s": args.start, "duration_s": args.duration, "line": line}
     (args.out / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
-    html = PAGE.replace("__META__", json.dumps(meta)).replace("__FL__", font["latin"]).replace("__FC__", font["cyrillic"])
+    html = (PAGE.replace("__META__", json.dumps(meta)).replace("__FL__", font["latin"]).replace("__FC__", font["cyrillic"])
+            .replace("__RIGHT__", args.right).replace("__LEFT__", args.left).replace("__ACROSS__", args.across))
     (args.out / "index.html").write_text(html, encoding="utf-8")
     print(args.out / "index.html")
 
@@ -73,13 +88,13 @@ kbd{background:#27272a;padding:1px 6px;font-family:inherit;font-weight:700}
 #log{color:#71717a;font-size:12px;margin-top:6px;max-height:60px;overflow:auto}
 </style></head><body><div class="wrap">
 <h1>Ручной подсчёт: сколько людей пересекло жёлтую линию</h1>
-<div class="panel muted">Жёлтая линия идёт поперёк тротуара. Каждый раз, когда человек пешком пересекает её, нажми кнопку его направления:
-<b style="color:#fafafa">вправо</b> (в сторону камеры, к нижнему правому углу) — клавиша <kbd>→</kbd>,
-<b style="color:#fafafa">влево</b> (от камеры, к дальнему концу улицы) — клавиша <kbd>←</kbd>.
+<div class="panel muted">Жёлтая линия идёт __ACROSS__. Каждый раз, когда человек пешком пересекает её, нажми кнопку его направления:
+<b style="color:#fafafa">вправо</b> (__RIGHT__) — клавиша <kbd>→</kbd>,
+<b style="color:#fafafa">влево</b> (__LEFT__) — клавиша <kbd>←</kbd>.
 Велосипедистов и самокатчиков не считай. Ошибся — <kbd>Backspace</kbd> отменяет последнюю отметку. <kbd>Пробел</kbd> — пауза.
 Если людей много — поставь скорость 0,5. Отметки сохраняются в браузере; в конце нажми «скопировать результат» и вставь в чат.</div>
 <div class="panel" style="padding:0"><video id="v" src="clip.mp4" controls preload="auto" muted></video></div>
-<div class="row"><button class="big" id="bl">Влево, от камеры</button><button class="big" id="br">Вправо, к камере</button></div>
+<div class="row"><button class="big" id="bl">Влево</button><button class="big" id="br">Вправо</button></div>
 <div class="row"><button id="undo">Отменить последнюю</button><button id="slow">Скорость 0,5</button><button id="norm">Скорость 1</button>
 <button id="copy">Скопировать результат</button><button id="reset">Начать заново</button></div>
 <div class="stats"><div><div class="num" id="nl">0</div><div class="muted">влево</div></div><div><div class="num" id="nr">0</div><div class="muted">вправо</div></div>
