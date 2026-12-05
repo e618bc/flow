@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import threading
 import time
+import traceback
 import urllib.request
 from collections import Counter, deque
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -565,7 +566,7 @@ class LiveSession:
         status, idle = s.status, time.monotonic() - s.last_frame
         if status == "идёт" and idle > NO_FRAMES_S:
             status = f"нет новых кадров {idle:.0f} с"
-        return {"title": self.title, "source": source_label(self.uri), "status": status,
+        return {"title": self.title, "source": source_label(self.uri), "status": status, "is_file": s.is_file,
                 "detector": self.detector.name, "device": self.detector.device, "target_fps": self.fps,
                 "frame_size": list(self.size), "reconnects": s.reconnects, "resyncs": s.resyncs, "stale": s.stale,
                 "hls_skipped_s": round(s.hls_skipped_s, 1), "max_gap_s": self.stitch.max_gap_s}
@@ -597,7 +598,10 @@ class LiveSession:
             if item.due < last_due + step - 0.02:
                 continue  # чаще заданного fps не анализируем: ждём следующий кадр
             last_due = item.due
-            self._process(item, item.due - mono0, skipped)
+            try:
+                self._process(item, item.due - mono0, skipped)
+            except Exception:  # один сбойный кадр не должен останавливать показ
+                traceback.print_exc()
         if self.tracker is not None:
             self._finish(self.tracker.flush())
 
@@ -782,7 +786,7 @@ function show(d) {
   $("title").textContent = d.title || "Камера";
   $("source").textContent = d.source;
   const st = $("status");
-  st.textContent = d.status === "идёт" ? "в эфире" : d.status;
+  st.textContent = d.status === "идёт" ? (d.is_file ? "запись в темпе реального времени" : "в эфире") : d.status;
   st.className = d.status === "идёт" ? "on" : "warn";
   $("in_frame").textContent = num(d.in_frame);
   $("passed").textContent = num(d.passed);
