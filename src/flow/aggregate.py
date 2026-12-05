@@ -24,7 +24,7 @@ TAGS = ("dog", "umbrella", "suitcase", "backpack", "handbag", "stroller", "wheel
 # второй этап по трекам (flow classify, эксперимент 009): класс YOLOE на вырезках и порог уверенности —
 # предварительный, уточняется проверкой человеком. Самокат — ещё и скорость трека ≥ 2 м/с: на вырезке модель
 # путает его с ногами, столбами и припаркованными самокатами (замер на m20).
-CLASSIFY_TAGS = {"stroller": ("stroller", 0.2), "wheelchair": ("wheelchair", 0.3), "scooter": ("kick scooter", 0.15)}
+CLASSIFY_TAGS = {"stroller": ("stroller", 0.2), "wheelchair": ("wheelchair", 0.5), "scooter": ("kick scooter", 0.15)}
 SCOOTER_MIN_SPEED = 2.0
 GRID = (96, 54)  # клетки тепловой карты по ширине и высоте кадра
 STOP_MIN_S = 5.0  # остановка — стоял на месте хотя бы столько
