@@ -474,7 +474,14 @@ class LiveStats:
     """Счётчики сеанса. Наружу — только числа: сколько людей, потоки между зонами, скорость обработки."""
 
     def __init__(self, zones: list[dict] | None = None, window_s: float = STATS_WINDOW_S):
-        self.zones = Zones(zones, []) if zones else None
+        """zones — нарисованные (с многоугольниками) или найденные автоматически (центры x, y из stats.json)."""
+        self.zones = None
+        if zones and all(z.get("polygon") for z in zones):
+            self.zones = Zones(zones, [])
+        elif zones:
+            self.zones = Zones([], [])
+            self.zones.centers = np.array([[z["x"], z["y"]] for z in zones])
+            self.zones.zones = [{"id": z["id"], "name": z["name"], "kind": "edge", "polygon": None} for z in zones]
         self.window_s = window_s
         self.lock = threading.Lock()
         self.started_wall = datetime.now()
@@ -542,13 +549,30 @@ class LiveStats:
 # --- сеанс: детектор, трекер, наложение ---
 
 
+def draw_zone_marks(img: np.ndarray, zones: list[dict]) -> None:
+    """Зоны, найденные автоматически: буква в центре зоны (многоугольников у них нет)."""
+    H, W = img.shape[:2]
+    for z in zones:
+        x, y = int(z["x"] * W), int(z["y"] * H)
+        cv2.rectangle(img, (x - 16, y - 18), (x + 16, y + 14), (250, 250, 250), -1)
+        cv2.putText(img, z["id"], (x - 10, y + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (11, 9, 9), 2, cv2.LINE_AA)
+
+
 class LiveSession:
-    def __init__(self, uri: str, camera: Path | None, fps: float, imgsz: tuple[int, int], weights: str):
+    def __init__(self, uri: str, camera: Path | None, fps: float, imgsz: tuple[int, int], weights: str,
+                 drawn_zones: bool = False):
         from flow.detection import Detector
 
         cam = json.loads((camera / "camera.json").read_text(encoding="utf-8")) if camera else {}
         self.title = cam.get("title") or (camera.name if camera else "")
-        self.zones: list[dict] = cam.get("zones") or []
+        # зоны по умолчанию — те, что система сама нашла по этой камере (stats.json папки данных); нарисованные — по флагу
+        stats = camera / "stats.json" if camera else None
+        if drawn_zones:
+            self.zones: list[dict] = cam.get("zones") or []
+        elif stats is not None and stats.exists():
+            self.zones = [z for z in json.loads(stats.read_text(encoding="utf-8")).get("zones", []) if z.get("x") is not None]
+        else:
+            self.zones = []
         self.fps = fps
         self.uri = uri
         self.detector = Detector(weights, imgsz=imgsz)
@@ -620,8 +644,10 @@ class LiveSession:
         self._finish(track_frame(self.tracker, t, dets))
         active = list(self.tracker.active.values())
         visible = sum(1 for tr in active if tr.last.t == t)
-        if self.zones:
+        if self.zones and all(z.get("polygon") for z in self.zones):
             draw_zones(img, self.zones)  # кадр больше никому не нужен — рисуем прямо на нём
+        elif self.zones:
+            draw_zone_marks(img, self.zones)
         clock = datetime.fromtimestamp(self.stats.started_wall.timestamp() + t).strftime("%H:%M:%S")
         out = self.painter.draw(img, t, active, clock)
         jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
@@ -700,9 +726,9 @@ class _Server(ThreadingHTTPServer):
 
 
 def serve(uri: str, camera: Path | None, fps: float, imgsz: tuple[int, int], weights: str,
-          port: int = 8001, host: str = "127.0.0.1") -> dict:
+          port: int = 8001, host: str = "127.0.0.1", drawn_zones: bool = False) -> dict:
     server = _Server((host, port), _Handler)  # порт занят — ошибка сразу, до загрузки детектора
-    session = LiveSession(uri, camera, fps, imgsz, weights)
+    session = LiveSession(uri, camera, fps, imgsz, weights, drawn_zones)
     server.session = session
     threading.Thread(target=server.serve_forever, daemon=True, name="http").start()
     print(f"Страница: http://localhost:{port}   источник: {source_label(uri)}   остановить: Ctrl+C", flush=True)

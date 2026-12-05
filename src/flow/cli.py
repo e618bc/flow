@@ -54,6 +54,7 @@ def main(argv: list[str] | None = None) -> None:
     st = sub.add_parser("stats", help="пересчитать stats.json камер (после новых прогонов или правки зон)")
     st.add_argument("cameras", nargs="*", help="имена камер; по умолчанию все")
     st.add_argument("--data", type=Path, default=None)
+    st.add_argument("--drawn-zones", action="store_true", help="взять зоны, нарисованные в camera.json (по умолчанию — найденные автоматически)")
 
     p = sub.add_parser("run", help="обработать видеофайл или поток")
     p.add_argument("uri", help="путь к видео или адрес потока (rtsp://…)")
@@ -96,11 +97,12 @@ def main(argv: list[str] | None = None) -> None:
 
     lv = sub.add_parser("live", help="живой поток в реальном времени: страница с картинкой и счётчиками (localhost)")
     lv.add_argument("uri", help="трансляция YouTube, rtsp://…, поток .m3u8 или видеофайл (читается в темпе реального времени)")
-    lv.add_argument("--camera", type=Path, default=None, help="папка камеры (data/cameras/ИМЯ или configs/cameras/ИМЯ) — название и зоны")
+    lv.add_argument("--camera", type=Path, default=None, help="папка камеры в папке данных (data/cameras/ИМЯ) — название и зоны, найденные по её статистике")
     lv.add_argument("--fps", type=float, default=5.0, help="сколько кадров в секунду анализировать (не больше)")
     lv.add_argument("--weights", default=DEFAULT_WEIGHTS, help="веса детектора; скачаются сами, если их нет")
     lv.add_argument("--imgsz", default=DEFAULT_IMGSZ, help="вход детектора, ВЫСОТАxШИРИНА или одна ширина")
     lv.add_argument("--port", type=int, default=8001, help="порт страницы")
+    lv.add_argument("--drawn-zones", action="store_true", help="зоны, нарисованные в camera.json (по умолчанию — найденные автоматически, из stats.json камеры)")
 
     args = parser.parse_args(argv)
     for key in ("run_dirs",):  # папка камеры вместо списка часов: берём все прогоны внутри (на Windows * не раскрывается)
@@ -125,7 +127,7 @@ def main(argv: list[str] | None = None) -> None:
         cams = [load(data / "cameras" / n) for n in args.cameras] if args.cameras else list_cameras(data)
         for cam in cams:
             if cam.runs():
-                print(write_stats(cam), flush=True)
+                print(write_stats(cam, args.drawn_zones), flush=True)
         return
     if args.command == "app":
         from flow.app import serve
@@ -140,7 +142,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "live":
         from flow.live import parse_imgsz, serve
 
-        print(json.dumps(serve(args.uri, args.camera, args.fps, parse_imgsz(args.imgsz), args.weights, args.port),
+        print(json.dumps(serve(args.uri, args.camera, args.fps, parse_imgsz(args.imgsz), args.weights, args.port,
+                               drawn_zones=args.drawn_zones),
                          ensure_ascii=False, indent=2))
         return
     if args.command == "render":

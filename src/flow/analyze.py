@@ -244,17 +244,12 @@ def finish(cam: Camera, scene: bool) -> None:
     write_stats(cam)
 
 
-def write_stats(cam: Camera) -> Path:
+def write_stats(cam: Camera, drawn_zones: bool = False) -> Path:
     from flow import report
 
-    stats = report.compute(cam.runs(), cam.dir)
+    stats = report.compute(cam.runs(), cam.dir, drawn_zones)
     out = cam.file("stats.json")
     out.write_text(json.dumps(stats, ensure_ascii=False), encoding="utf-8")
-    if cam.meta.get("zones"):  # зоны нарисованы вручную — рядом честный вид без ручной настройки
-        auto = report.compute(cam.runs(), cam.dir, auto_zones=True)
-        cam.file("stats_auto.json").write_text(json.dumps(auto, ensure_ascii=False), encoding="utf-8")
-    else:
-        cam.file("stats_auto.json").unlink(missing_ok=True)
     return out
 
 

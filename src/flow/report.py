@@ -48,16 +48,17 @@ def background(run_dirs: list[Path], samples: int = 11, width: int = 1600) -> np
     return cv2.resize(med, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
 
 
-def compute(run_dirs: list[Path], camera_dir: Path | None = None, auto_zones: bool = False) -> dict:
+def compute(run_dirs: list[Path], camera_dir: Path | None = None, drawn_zones: bool = False) -> dict:
     """Агрегаты по прогонам камеры + настройки камеры, калибровка, погода, как посчитано.
 
-    auto_zones — честный вид «без ручной настройки»: нарисованные зоны и их названия не используются,
-    зоны находятся автоматически по местам, где люди появляются и исчезают.
+    Зоны входа и выхода по умолчанию находятся автоматически — по местам, где люди появляются и исчезают
+    (решение 05.12: показываем только то, что система находит сама). drawn_zones — взять зоны,
+    нарисованные вручную в camera.json.
     """
     camera = {}
     if camera_dir is not None and (camera_dir / "camera.json").exists():
         camera = json.loads((camera_dir / "camera.json").read_text(encoding="utf-8"))
-    if auto_zones:
+    if not drawn_zones:
         camera.pop("zones", None)
     scene = camera_dir / "scene.png" if camera_dir is not None else None
     calib = camera_dir / "calibration.json" if camera_dir is not None else None

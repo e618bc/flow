@@ -2,7 +2,6 @@
 
 - `/` — список камер: фото и название, поиск и сортировка (пешеходов в час, час пик, велосипеды, коляски);
 - `/camera/<камера>` — страница камеры (flow.report, assets/camera.html): время, маршруты, слои на фото, люди;
-- `/camera/<камера>/auto` — та же камера без ручной настройки: зоны найдены автоматически (честный показ);
 - `/api/cameras`, `/api/cameras/<камера>/stats.json` — то же числами, для выгрузки и интеграции.
 
 Данные — только из папки данных (data/cameras/*/stats.json, см. flow.camera). Приложение ничего не считает:
@@ -130,12 +129,11 @@ class App:
         d = self.data / "cameras" / name
         return load(d) if (d / "camera.json").exists() and name and "/" not in name and ".." not in name else None
 
-    def camera_page(self, cam: Camera, auto: bool = False) -> str | None:
-        """Страница камеры; auto — честный вид без ручной настройки зон (stats_auto.json)."""
-        stats_path = cam.file("stats_auto.json" if auto else "stats.json")
+    def camera_page(self, cam: Camera) -> str | None:
+        stats_path = cam.file("stats.json")
         if not stats_path.exists():
             return None
-        key = f"{cam.name}:{auto}"
+        key = cam.name
         mtime = max(stats_path.stat().st_mtime, (ASSETS / "camera.html").stat().st_mtime)  # правка шаблона — без перезапуска
         with self._lock:
             hit = self._cache.get(key)
@@ -143,12 +141,7 @@ class App:
                 return hit[1]
         from flow.report import page
 
-        stats = json.loads(stats_path.read_text(encoding="utf-8"))
-        if cam.file("stats_auto.json").exists():
-            base = f"/camera/{cam.name}"
-            stats["camera"]["variants"] = [{"href": base, "label": "Зоны настроены вручную", "on": not auto},
-                                           {"href": base + "/auto", "label": "Без ручной настройки", "on": auto}]
-        html_page = page(stats, cam.dir)
+        html_page = page(json.loads(stats_path.read_text(encoding="utf-8")), cam.dir)
         with self._lock:
             self._cache[key] = (mtime, html_page)
         return html_page
@@ -173,8 +166,8 @@ def make_handler(app: App):
                 if not parts:
                     return self.send(200, cards_page(app.data).encode(), "text/html; charset=utf-8")
                 if parts[0] == "camera" and len(parts) >= 2 and (cam := app.camera(parts[1])):
-                    if len(parts) == 2 or parts[2:] == ["auto"]:
-                        page = app.camera_page(cam, auto=len(parts) == 3)
+                    if len(parts) == 2:
+                        page = app.camera_page(cam)
                         if page is None:
                             return self.send(404, "Для камеры ещё нет статистики: flow stats".encode(), "text/plain; charset=utf-8")
                         return self.send(200, page.encode(), "text/html; charset=utf-8")

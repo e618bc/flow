@@ -69,9 +69,9 @@ body.lab-on .lab{display:block}.lab .rows{display:grid;grid-template-columns:rep
 </style></head><body>
 <div class="wrap">
 <header><a class="back" href="/" id="back"></a><h1 id="title"></h1><span class="sub" id="period"></span>
-<div class="right"><span id="variant"></span><button id="theme" title="Тема"></button></div></header>
+<div class="right"><button id="theme" title="Тема"></button></div></header>
 <div class="lab" id="lab"><div class="rows" id="labRows"></div><div class="bottom"><textarea id="labNote" placeholder="Что ещё поменять в стиле (необязательно)"></textarea><button id="labCopy">Скопировать выбор</button></div></div>
-<div class="strip"><div class="stripHead"><span id="stripTitle"></span><span id="stripMode" style="display:flex;gap:2px"></span><button id="reset"></button></div>
+<div class="strip"><div class="stripHead"><span id="stripTitle"></span><button id="reset"></button></div>
 <div class="cols" id="cols"></div><div class="selbar" id="selbar"></div><div class="labels" id="labels"></div></div>
 <div class="main">
  <div class="panel"><div class="tabs" id="tabs"></div><div id="view"></div><div class="legend" id="legend"></div><div class="note" id="layerNote"></div>
@@ -140,18 +140,17 @@ const T = D.tracks; // бин, вид, x0, y0, x1, y1, длительность,
 const BIT = Object.fromEntries(TAGS.map((t, k) => [t, 1 << k]));
 
 // --- состояние: интервал бинов, выбранные маршруты, слой; хранится в адресе после # ---
-const S = { a: 0, b: NB - 1, anchor: null, routes: new Set(), layer: "routes", mode: "routes" };
+const S = { a: 0, b: NB - 1, anchor: null, routes: new Set(), layer: "routes" };
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.get("h")) { const [a, b] = p.get("h").split("-").map(Number); const ia = BINS.findIndex(x => new Date(x.start).getHours() === a), ib = BINS.findIndex(x => new Date(x.start).getHours() === (b - 1 + 24) % 24); if (ia >= 0) S.a = ia; if (ib >= 0) S.b = ib; }
   if (p.get("b")) { const [a, b] = p.get("b").split("-").map(Number); S.a = a; S.b = b; }
   if (p.get("r")) S.routes = new Set(p.get("r").split(",").filter(Boolean));
   if (p.get("l")) S.layer = p.get("l");
-  if (p.get("m")) S.mode = p.get("m");
 }
 function writeHash() {
   const p = new URLSearchParams(); if (S.a > 0 || S.b < NB - 1) p.set("b", `${S.a}-${S.b}`);
-  if (S.routes.size) p.set("r", [...S.routes].join(",")); if (S.layer !== "routes") p.set("l", S.layer); if (S.mode !== "routes") p.set("m", S.mode);
+  if (S.routes.size) p.set("r", [...S.routes].join(",")); if (S.layer !== "routes") p.set("l", S.layer);
   history.replaceState(null, "", "#" + p.toString());
 }
 const inRange = bi => bi >= S.a && bi <= S.b;
@@ -180,8 +179,6 @@ function header() {
   document.getElementById("title").textContent = cam.title;
   const t0 = new Date(D.period.start), months = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
   document.getElementById("period").textContent = D.has_wall_time ? `${t0.getDate()} ${months[t0.getMonth()]} ${t0.getFullYear()}` : "время записи не указано";
-  const v = document.getElementById("variant");
-  if (cam.variants) v.innerHTML = cam.variants.map(x => `<a href="${x.href}${location.hash}"><button class="${x.on ? "on" : ""}">${x.label}</button></a>`).join("");
   if (!location.protocol.startsWith("http")) document.getElementById("back").style.display = "none"; // страница одним файлом
   const th = document.getElementById("theme"), setTheme = d => { document.body.classList.toggle("dark", d); th.textContent = d ? "Светлая" : "Тёмная"; localStorage.setItem("flow_dark", d ? "1" : ""); };
   setTheme(!!localStorage.getItem("flow_dark")); th.onclick = () => { setTheme(!document.body.classList.contains("dark")); update(); };
@@ -189,40 +186,31 @@ function header() {
 }
 
 // --- полоса суток: выбор времени и столбики по часам. Клик по столбцу во всю высоту; первый — начало, второй — конец.
-// «По маршрутам» — столбик разбит на 8 главных маршрутов цветами стрелок (или на выбранные); «Все» — все пешеходы.
+// Столбик разбит на 8 главных маршрутов цветами стрелок (или на выбранные); всего пешеходов — в подсказке.
 function strip() {
   const cols = document.getElementById("cols"), labels = document.getElementById("labels"), selbar = document.getElementById("selbar");
   const per = BINS.map(b => b.observed_s / 3600), picked = S.a > 0 || S.b < NB - 1;
-  let series;
-  if (S.mode === "all") series = [{ k: "all", c: css("--dim"), v: BINS.map(b => b.counts.walking) }];
-  else { const keys = S.routes.size ? [...S.routes] : MAIN, full = new Array(NB).fill(0);
-    series = keys.map(k => ({ k, c: COLOR[k], v: new Array(NB).fill(0) })); const byKey = Object.fromEntries(series.map(x => [x.k, x]));
-    T.forEach(t => { if (t[1] !== 0) return; const k = routeKey(t); if (k) full[t[0]]++; const x = byKey[k]; if (x) x.v[t[0]]++; });
-    if (S.mode === "share") { // доли: каждый столбик — 100% прошедших кадр насквозь; серым — остальные маршруты
-      series.push({ k: "rest", c: css("--p3"), v: full.map((f, i) => f - keys.reduce((s, k) => s + byKey[k].v[i], 0)) });
-      series.forEach(se => se.v = se.v.map((v, i) => full[i] ? v / full[i] * per[i] : 0)); } }
+  const keys = S.routes.size ? [...S.routes] : MAIN;
+  const series = keys.map(k => ({ k, c: COLOR[k], v: new Array(NB).fill(0) })), byKey = Object.fromEntries(series.map(x => [x.k, x]));
+  T.forEach(t => { if (t[1] !== 0) return; const x = byKey[routeKey(t)]; if (x) x.v[t[0]]++; });
   const val = (se, i) => has(i) ? se.v[i] / per[i] : 0;
-  const top = S.mode === "share" ? 1 : Math.max(1, ...BINS.map((_, i) => series.reduce((s, se) => s + val(se, i), 0)));
+  const top = Math.max(1, ...BINS.map((_, i) => series.reduce((s, se) => s + val(se, i), 0)));
   const routeName = k => k.split("-").map(z => Z[z].id).join(" — ");
   cols.innerHTML = labels.innerHTML = selbar.innerHTML = "";
   BINS.forEach((b, i) => {
     const c = document.createElement("div");
     c.className = "col" + (has(i) ? "" : " empty") + (S.anchor === i ? " anchor" : "") + (S.anchor == null && picked && !inRange(i) ? " out" : "");
-    let y = 0, inner = "", tip = [b.label + (has(i) ? "" : ": нет записи")];
+    let y = 0, inner = "", tip = [b.label + (has(i) ? `: всего ${fmt(b.per_hour.walking)} пешеходов в час` : ": нет записи")];
     if (has(i)) series.forEach(se => { const v = val(se, i), hh = v / top * 100; if (!v) return;
       inner += `<i style="bottom:${y}%;height:${hh}%;background:${se.c}"></i>`; y += hh;
-      tip.push(`${se.k === "all" ? "пешеходов" : se.k === "rest" ? "остальные маршруты" : routeName(se.k)}: ${S.mode === "share" ? pct(v) : fmt(v) + " в час"}`); });
+      tip.push(`${routeName(se.k)}: ${fmt(v)} в час`); });
     c.innerHTML = inner; c.title = tip.join("\n");
     c.onclick = () => { if (S.anchor == null) { S.anchor = i; } else { S.a = Math.min(S.anchor, i); S.b = Math.max(S.anchor, i); S.anchor = null; } update(); };
     cols.append(c);
     const sb = document.createElement("span"); sb.className = S.anchor === i || (S.anchor == null && picked && inRange(i)) ? "on" : ""; selbar.append(sb);
     const l = document.createElement("span"); l.textContent = NB <= 24 || i % Math.ceil(NB / 24) === 0 ? b.label : ""; labels.append(l);
   });
-  document.getElementById("stripTitle").textContent = { all: "Пешеходов в час, все", share: "Доли маршрутов: из прошедших кадр насквозь",
-    routes: S.routes.size ? "Пешеходов в час на выбранных маршрутах" : "Пешеходов в час на главных маршрутах" }[S.mode];
-  const m = document.getElementById("stripMode"); m.innerHTML = "";
-  [["routes", "По маршрутам"], ["share", "Доли маршрутов"], ["all", "Все"]].forEach(([k, name]) => { const b = document.createElement("button"); b.textContent = name;
-    b.className = S.mode === k ? "on" : ""; b.onclick = () => { S.mode = k; update(); }; m.append(b); });
+  document.getElementById("stripTitle").textContent = S.routes.size ? "Пешеходов в час на выбранных маршрутах" : "Пешеходов в час на главных маршрутах";
 }
 
 // --- фото места и слои ---
