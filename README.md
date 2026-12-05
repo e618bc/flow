@@ -37,6 +37,19 @@ uv run flow app
 
 Длинное видео режется на часовые куски. Готовые куски и шаги пропускаются, так что прерванную команду можно просто запустить снова. Зоны входа и выхода предлагаются автоматически по краям кадра. Свои зоны — поле `zones` в `data/cameras/ИМЯ/camera.json`, затем `uv run flow stats ИМЯ`.
 
+### Видео для проверки
+
+Записи наших камер на YouTube (проверены 05.12.2026; архивы может удалить владелец канала — тогда подойдёт любое другое видео). Каждая команда берёт 20 минут:
+
+| Камера | Запись | Что в кадре | Команда |
+|---|---|---|---|
+| Токио, Кабукитё | [04.12, 06:00–18:00](https://www.youtube.com/watch?v=-VpOgtvAm4s) по Токио | пешеходная улица, входы в кинотеатр и рестораны, деревьев нет | `uv run flow analyze "https://www.youtube.com/watch?v=-VpOgtvAm4s" --camera kabukicho2 --from 21600 --duration 1200 --start-time 2026-12-04T12:00:12` |
+| Токио, Кабукитё | [04.12, 18:00–06:00](https://www.youtube.com/watch?v=Mb7S7p4U-a4) | то же место вечером, людно | `uv run flow analyze "https://www.youtube.com/watch?v=Mb7S7p4U-a4" --camera kabukicho2 --from 7200 --duration 1200 --start-time 2026-12-04T20:00:13` |
+| Бухарест, Calea Victoriei | [04.12, 00:00–12:00](https://www.youtube.com/watch?v=nfhbXC1XZTY) | улица с тротуарами и деревьями, кафе — сложный случай | `uv run flow analyze "https://www.youtube.com/watch?v=nfhbXC1XZTY" --camera bucharest_victoriei --from 28800 --duration 1200 --start-time 2026-12-04T08:00:00` |
+| Бухарест, Calea Victoriei | [04.12, 12:00–24:00](https://www.youtube.com/watch?v=5MMJPzDV51I) | то же место вечером | `uv run flow analyze "https://www.youtube.com/watch?v=5MMJPzDV51I" --camera bucharest_victoriei --from 21600 --duration 1200 --start-time 2026-12-04T18:00:27` |
+
+`--camera` берёт готовые настройки камеры из `configs/cameras/` (зоны, координаты); `--start-time` — реальное время на `--from`-й секунде записи. Несколько команд с одной `--camera` складываются в одну статистику.
+
 ### Сутки камер показа
 
 Списки видео наших камер и нарисованные вручную зоны лежат в `configs/cameras/`:
