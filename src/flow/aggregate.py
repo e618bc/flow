@@ -110,7 +110,35 @@ def kmeans(points: np.ndarray, k: int, seed: int = 0, iters: int = 50) -> tuple[
     return centers, labels
 
 
-def aggregate(run_dirs: list[Path], name: str = "") -> dict:
+SCENE_CLASSES = ("other", "road", "walkable", "building", "door", "vegetation", "vehicle")  # как в эксперименте 002
+ROAD = 1
+ROAD_SHARE = 0.3  # «шёл по проезжей части» — хотя бы такая доля точек пути на дороге
+
+
+def road_mask(scene: np.ndarray, erode_px: int = 8) -> np.ndarray:
+    """Проезжая часть, суженная от края: человек у бордюра не должен считаться идущим по дороге."""
+    import cv2
+
+    road = (scene == ROAD).astype(np.uint8)
+    return cv2.erode(road, np.ones((2 * erode_px + 1, 2 * erode_px + 1), np.uint8)).astype(bool)
+
+
+def road_share(path: list[list[float]], road: np.ndarray | None) -> float | None:
+    """Доля точек пути на проезжей части — только там, где человек не мелкий (вдали карта сцены ненадёжна)."""
+    if road is None:
+        return None
+    h, w = road.shape
+    on = [road[min(int(y * h), h - 1), min(int(x * w), w - 1)] for _, x, y, ph in path if ph >= FAR_H]
+    return float(np.mean(on)) if on else 0.0
+
+
+def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = None) -> dict:
+    scene = None
+    if scene_path is not None and scene_path.exists():
+        import cv2
+
+        scene = cv2.imread(str(scene_path), cv2.IMREAD_UNCHANGED)
+    road = road_mask(scene) if scene is not None else None
     runs = load_runs(run_dirs)
     if not runs:
         raise ValueError("нет прогонов с summary.json")
@@ -135,6 +163,7 @@ def aggregate(run_dirs: list[Path], name: str = "") -> dict:
     heat = [dict() for _ in range(n_bins)]  # bin → {"mode:cell": секунды}
     endpoints, stops, paths = [], [], [[] for _ in range(n_bins)]
     walking_ends = []
+    compact = []  # по учтённому треку: [бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки-биты]
     for r in runs:
         dt = 1.0 / r.fps
         for tr in r.tracks:
@@ -157,6 +186,10 @@ def aggregate(run_dirs: list[Path], name: str = "") -> dict:
                 b["durations"].append(tr["duration_s"])
                 b["dir"]["down" if d["y"] > a["y"] else "up"] += 1
                 walking_ends.append((a["x"], a["y"], d["x"], d["y"]))
+            rs = road_share(tr["path"], road)
+            mask = sum(1 << k for k, tag in enumerate(TAGS) if tag in tr.get("tags", []))
+            compact.append([bi, mi, round(a["x"], 4), round(a["y"], 4), round(d["x"], 4), round(d["y"], 4),
+                            round(tr["duration_s"], 1), None if rs is None else round(rs, 2), mask])
             endpoints.append([round(a["x"], 4), round(a["y"], 4), 0, bi, mi, int(a["at_edge"])])
             endpoints.append([round(d["x"], 4), round(d["y"], 4), 1, bi, mi, int(d["at_edge"])])
             for _, x, y, _h in tr["path"]:
@@ -190,6 +223,13 @@ def aggregate(run_dirs: list[Path], name: str = "") -> dict:
             counts[i, j] += 1
         od = [[int(i), int(j), int(counts[i, j])] for i in range(len(centers)) for j in range(len(centers)) if counts[i, j]]
         od.sort(key=lambda x: -x[2])
+        # ворота для каждого учтённого трека (любого вида) — ближайший центр к его началу и концу
+        for c in compact:
+            for xy in ((c[2], c[3]), (c[4], c[5])):
+                c.append(int(((centers - np.array(xy)) ** 2).sum(1).argmin()))
+    else:
+        for c in compact:
+            c += [-1, -1]
 
     for b in bins:
         durs = b.pop("durations")
@@ -206,6 +246,10 @@ def aggregate(run_dirs: list[Path], name: str = "") -> dict:
                    "far_fragments": sum(b["far_fragments"] for b in bins)},
         "far_h": FAR_H,
         "bins": bins,
+        "tags_order": list(TAGS),
+        "modes": list(MODES),
+        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, ворота0, ворота1
+        "scene": scene is not None,
         "grid": list(GRID),
         "heat": [[[int(k.split(":")[0]), int(k.split(":")[1]), round(v, 1)] for k, v in h.items()] for h in heat],
         "endpoints": endpoints,
