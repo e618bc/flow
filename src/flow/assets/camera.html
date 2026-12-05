@@ -38,7 +38,8 @@ h1{font-size:18px;font-weight:700}.sub{color:var(--mut)}
 .prow{display:grid;grid-template-columns:18px 1fr auto 56px;gap:8px;align-items:center;padding:5px 6px;box-shadow:inset 0 -1px 0 var(--p1)}
 .prow .v{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}.prow .s{color:var(--mut);text-align:right;font-size:12px}
 .prow.head{box-shadow:none;color:var(--mut);font-size:12px;padding:10px 6px 3px}
-.prow svg.i{color:var(--mut)}
+.prow svg.i{color:var(--mut)}.pnote{color:var(--mut);font-size:12px;padding:2px 6px 4px}
+.prow.head .s{font-size:11px;color:var(--dim)}
 table.m{border-collapse:collapse;width:100%;font-size:12px}table.m td,table.m th{padding:5px 6px;text-align:right;font-weight:400}
 table.m th{color:var(--mut)}table.m th:first-child{text-align:left}table.m td{cursor:pointer;font-variant-numeric:tabular-nums}
 .sub[title]{cursor:help;text-decoration:underline dotted var(--dim);text-underline-offset:3px}
@@ -116,6 +117,7 @@ function header() {
   document.getElementById("period").textContent = D.has_wall_time ? `${t0.getDate()} ${months[t0.getMonth()]} ${t0.getFullYear()}` : "время записи не указано";
   if (!location.protocol.startsWith("http")) document.getElementById("back").style.display = "none"; // страница одним файлом
   const r = document.getElementById("reset"); r.innerHTML = icon("rotate-ccw") + "Всё время"; r.onclick = () => { S.a = 0; S.b = NB - 1; S.anchor = null; update(); };
+  r.title = "Клик по часу выбирает его, второй клик — конец диапазона";
 }
 
 // --- полоса суток: выбор времени и столбики по часам. Клик по столбцу во всю высоту; первый — начало, второй — конец.
@@ -132,15 +134,15 @@ function strip() {
   cols.innerHTML = labels.innerHTML = selbar.innerHTML = "";
   BINS.forEach((b, i) => {
     const c = document.createElement("div");
-    c.className = "col" + (has(i) ? "" : " empty") + (S.anchor === i ? " anchor" : "") + (S.anchor == null && picked && !inRange(i) ? " out" : "");
+    c.className = "col" + (has(i) ? "" : " empty") + (picked && !inRange(i) ? " out" : "");
     let y = 0, inner = "", tip = [b.label + (has(i) ? `: всего ${fmt(b.per_hour.walking)} пешеходов в час` : ": нет записи")];
     if (has(i)) series.forEach(se => { const v = val(se, i), hh = v / top * 100; if (!v) return;
       inner += `<i style="bottom:${y}%;height:${hh}%;background:${se.c}"></i>`; y += hh;
       tip.push(`${routeName(se.k)}: ${fmt(v)} в час`); });
     c.innerHTML = inner; c.title = tip.join("\n");
-    c.onclick = () => { if (S.anchor == null) { S.anchor = i; } else { S.a = Math.min(S.anchor, i); S.b = Math.max(S.anchor, i); S.anchor = null; } update(); };
+    c.onclick = () => { if (S.anchor == null) { S.a = S.b = S.anchor = i; } else { S.a = Math.min(S.anchor, i); S.b = Math.max(S.anchor, i); S.anchor = null; } update(); };
     cols.append(c);
-    const sb = document.createElement("span"); sb.className = S.anchor === i || (S.anchor == null && picked && inRange(i)) ? "on" : ""; selbar.append(sb);
+    const sb = document.createElement("span"); sb.className = picked && inRange(i) ? "on" : ""; selbar.append(sb);
     const l = document.createElement("span"); l.textContent = NB <= 24 || i % Math.ceil(NB / 24) === 0 ? b.label : ""; labels.append(l);
   });
   document.getElementById("stripTitle").textContent = S.routes.size ? "Пешеходов в час на выбранных маршрутах" : "Пешеходов в час на главных маршрутах";
@@ -284,28 +286,34 @@ function toggleRoute(k) { if (!k) return; S.routes.has(k) ? S.routes.delete(k) :
 
 // --- люди: всё за выбранное время и маршруты ---
 function people() {
-  const sel = T.filter(t => inRange(t[0]) && routeOk(t)), walk = sel.filter(t => t[1] === 0), all = sel.length || 1, nw = walk.length || 1, hrs = observedH();
+  // всё — в среднем за час наблюдения или в долях: камеры смотрим выборочно (например, 10 минут в каждом часе),
+  // поэтому «сколько прошло за выбранное время» зависит от длины записи, а «сколько в час» — нет
+  const sel = T.filter(t => inRange(t[0]) && routeOk(t)), walk = sel.filter(t => t[1] === 0), all = sel.length || 1, nw = walk.length || 1;
+  const obs = observedH(), hours = BINS.filter((b, i) => inRange(i) && has(i)).length;
+  const rate = n => obs ? n / obs : null, fr = v => v == null ? "—" : v >= 10 ? fmt(v) : dec(v, 1);
   const cnt = f => sel.filter(f).length, cntW = f => walk.filter(f).length;
   const sp = walk.map(t => t[12]).filter(v => v != null && v > 0.3 && v < 3).sort((a, b) => a - b);
   const grp = walk.filter(t => t[13] != null), inG = grp.filter(t => t[13] > 1).length;
   const durs = walk.map(t => t[6]).filter(Boolean).sort((a, b) => a - b);
-  const stops = D.stops.filter(s => inRange(s[3])).length;
-  const row = (ic, name, v, share) => `<div class="prow">${icon(ic)}<span>${name}</span><span class="v">${v}</span><span class="s">${share ?? ""}</span></div>`;
-  const head = t => `<div class="prow head"><span></span><span>${t}</span><span></span><span></span></div>`;
-  const tag = (ic, name, key) => { const n = cntW(t => t[8] & BIT[key]); return row(ic, name, fmt(n), pct(n / nw)); };
-  let h = head(S.routes.size ? "Выбранные маршруты" : "Всего за выбранное время");
-  h += row("users", "Прошли и проехали", fmt(sel.length), "") + row("clock", "Пешеходов в час", hrs ? fmt(walk.length / hrs) : "—", "");
-  h += head("Как передвигаются");
-  h += row("footprints", "Пешком", fmt(walk.length), pct(walk.length / all)) + row("bike", "На велосипеде", fmt(cnt(t => t[1] === 1)), pct(cnt(t => t[1] === 1) / all)) + row("motorbike", "На мотоцикле", fmt(cnt(t => t[1] === 2)), pct(cnt(t => t[1] === 2) / all));
-  h += head("Доступная среда");
+  const stops = D.stops.filter(x => inRange(x[3])).length;
+  const row = (ic, name, v, share, seen) => `<div class="prow"${seen != null ? ` title="Видели за время наблюдения: ${fmt(seen)}"` : ""}>${icon(ic)}<span>${name}</span><span class="v">${v}</span><span class="s">${share ?? ""}</span></div>`;
+  const head = (t, c1 = "", c2 = "") => `<div class="prow head"><span></span><span>${t}</span><span class="s">${c1}</span><span class="s">${c2}</span></div>`;
+  const tag = (ic, name, key) => { const n = cntW(t => t[8] & BIT[key]); return row(ic, name, fr(rate(n)), pct(n / nw), n); };
+  const mins = Math.round(obs * 60);
+  let h = `<div class="pnote">${S.routes.size ? "Выбранные маршруты. " : ""}${hours === 1 ? "Выбран 1 час" : `Выбрано часов: ${hours}`}, наблюдали ${mins >= 120 ? dec(obs, 1) + " ч" : mins + " мин"}. Числа — в среднем за час.</div>`;
+  h += head("Как передвигаются", "в час", "доля");
+  const nb = cnt(t => t[1] === 1), nm = cnt(t => t[1] === 2);
+  h += row("footprints", "Пешком", fr(rate(walk.length)), pct(walk.length / all), walk.length) + row("bike", "На велосипеде", fr(rate(nb)), pct(nb / all), nb) + row("motorbike", "На мотоцикле", fr(rate(nm)), pct(nm / all), nm);
+  h += head("Доступная среда", "в час", "доля");
   h += tag("baby", "С детской коляской", "stroller") + tag("accessibility", "На кресле-коляске", "wheelchair");
-  h += row("snail", "Медленнее 1 м/с", sp.length ? pct(sp.filter(v => v < 1).length / sp.length) : "—", "") + row("gauge", "Обычный шаг", sp.length ? dec(sp[sp.length >> 1]) + " м/с" : "—", "");
-  h += head("Вместе или поодиночке");
-  h += row("users", "Компаниями", fmt(inG), grp.length ? pct(inG / grp.length) : "") + row("user", "Поодиночке", fmt(grp.length - inG), grp.length ? pct((grp.length - inG) / grp.length) : "");
-  h += head("Что несут");
+  h += row("snail", "Медленнее 1 м/с", "", sp.length ? pct(sp.filter(v => v < 1).length / sp.length) : "—") + row("gauge", "Обычный шаг", sp.length ? dec(sp[sp.length >> 1]) + " м/с" : "—", "");
+  h += head("Вместе или поодиночке", "в час", "доля");
+  h += row("users", "Компаниями", fr(rate(inG)), grp.length ? pct(inG / grp.length) : "", inG) + row("user", "Поодиночке", fr(rate(grp.length - inG)), grp.length ? pct((grp.length - inG) / grp.length) : "", grp.length - inG);
+  h += head("Что несут", "в час", "доля");
   h += tag("shopping-bag", "Сумка", "handbag") + tag("backpack", "Рюкзак", "backpack") + tag("luggage", "Чемодан", "suitcase");
   h += head("Поведение");
-  h += row("timer", "Время в кадре", durs.length ? Math.round(durs[durs.length >> 1]) + " с" : "—", "") + row("circle-pause", "Остановок", fmt(stops), hrs ? fmt(stops / hrs) + "/ч" : "");
+  h += row("timer", "Время в кадре, медиана", durs.length ? Math.round(durs[durs.length >> 1]) + " с" : "—", "");
+  h += row("circle-pause", "Остановок в час", S.routes.size ? "—" : fr(rate(stops)), S.routes.size ? "по маршрутам нет" : "", S.routes.size ? null : stops);
   document.getElementById("people").innerHTML = h;
 }
 
