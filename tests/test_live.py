@@ -1,6 +1,7 @@
 """Живой поток: темп реального времени, «только последний кадр», плейлист HLS, счётчики сеанса."""
 
 import threading
+from pathlib import Path
 
 from flow.live import (
     HlsStream,
@@ -180,3 +181,13 @@ def test_stats_fps_and_latency_over_recent_window():
     assert abs(snap["latency_s"] - 0.3) < 1e-6 and snap["live_lag_s"] is None
     assert snap["in_frame"] == 3 and snap["frames"] == 50 and snap["skipped"] == 50
     assert s.snapshot(now=60.0)["fps"] == 0.0  # обработка встала — так и показываем
+
+
+def test_resolve_camera_falls_back_to_preset_by_name(tmp_path, monkeypatch):
+    from flow.live import resolve_camera
+
+    monkeypatch.setenv("FLOW_DATA", str(tmp_path / "data"))
+    c = resolve_camera(Path("data/cameras/kabukicho2_missing"))
+    assert c is None
+    c = resolve_camera(tmp_path / "nowhere" / "kabukicho2")
+    assert c is not None and (c / "camera.json").exists()

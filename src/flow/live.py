@@ -549,6 +549,25 @@ class LiveStats:
 # --- сеанс: детектор, трекер, наложение ---
 
 
+def resolve_camera(camera: Path | None) -> Path | None:
+    """Папка камеры: как задана; если в ней нет camera.json — камера с тем же именем в папке данных
+    (data/cameras/ИМЯ), затем готовые настройки (configs/cameras/ИМЯ). Не нашлась — эфир без названия и зон."""
+    if camera is None:
+        return None
+    from flow.camera import PRESETS, default_data
+
+    for c in (camera, default_data() / "cameras" / camera.name, PRESETS / camera.name):
+        if (c / "camera.json").exists():
+            if c != camera:
+                print(f"Камера: {c}", flush=True)
+            if not (c / "stats.json").exists():
+                print("У камеры ещё нет статистики (stats.json) — эфир без зон и потоков между ними. "
+                      "Зоны появятся после flow analyze по этой камере.", flush=True)
+            return c
+    print(f"Папка камеры не найдена: {camera} — эфир без названия и зон.", flush=True)
+    return None
+
+
 def draw_zone_marks(img: np.ndarray, zones: list[dict]) -> None:
     """Зоны, найденные автоматически: буква в центре зоны (многоугольников у них нет)."""
     H, W = img.shape[:2]
@@ -563,6 +582,7 @@ class LiveSession:
                  drawn_zones: bool = False):
         from flow.detection import Detector
 
+        camera = resolve_camera(camera)
         cam = json.loads((camera / "camera.json").read_text(encoding="utf-8")) if camera else {}
         self.title = cam.get("title") or (camera.name if camera else "")
         # зоны по умолчанию — те, что система сама нашла по этой камере (stats.json папки данных); нарисованные — по флагу
