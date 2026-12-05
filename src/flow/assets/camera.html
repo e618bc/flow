@@ -191,10 +191,14 @@ function strip() {
   const per = BINS.map(b => b.observed_s / 3600), picked = S.a > 0 || S.b < NB - 1;
   let series;
   if (S.mode === "all") series = [{ k: "all", c: css("--dim"), v: BINS.map(b => b.counts.walking) }];
-  else { const keys = S.routes.size ? [...S.routes] : TOP.map(([k]) => k);
+  else { const keys = S.routes.size ? [...S.routes] : TOP.map(([k]) => k), full = new Array(NB).fill(0);
     series = keys.map(k => ({ k, c: COLOR[k], v: new Array(NB).fill(0) })); const byKey = Object.fromEntries(series.map(x => [x.k, x]));
-    T.forEach(t => { if (t[1] !== 0) return; const x = byKey[routeKey(t)]; if (x) x.v[t[0]]++; }); }
-  const val = (se, i) => has(i) ? se.v[i] / per[i] : 0, top = Math.max(1, ...BINS.map((_, i) => series.reduce((s, se) => s + val(se, i), 0)));
+    T.forEach(t => { if (t[1] !== 0) return; const k = routeKey(t); if (k) full[t[0]]++; const x = byKey[k]; if (x) x.v[t[0]]++; });
+    if (S.mode === "share") { // доли: каждый столбик — 100% прошедших кадр насквозь; серым — остальные маршруты
+      series.push({ k: "rest", c: css("--p3"), v: full.map((f, i) => f - keys.reduce((s, k) => s + byKey[k].v[i], 0)) });
+      series.forEach(se => se.v = se.v.map((v, i) => full[i] ? v / full[i] * per[i] : 0)); } }
+  const val = (se, i) => has(i) ? se.v[i] / per[i] : 0;
+  const top = S.mode === "share" ? 1 : Math.max(1, ...BINS.map((_, i) => series.reduce((s, se) => s + val(se, i), 0)));
   const routeName = k => k.split("-").map(z => Z[z].id).join(" — ");
   cols.innerHTML = labels.innerHTML = selbar.innerHTML = "";
   BINS.forEach((b, i) => {
@@ -203,16 +207,17 @@ function strip() {
     let y = 0, inner = "", tip = [b.label + (has(i) ? "" : ": нет записи")];
     if (has(i)) series.forEach(se => { const v = val(se, i), hh = v / top * 100; if (!v) return;
       inner += `<i style="bottom:${y}%;height:${hh}%;background:${se.c}"></i>`; y += hh;
-      tip.push(`${se.k === "all" ? "пешеходов" : routeName(se.k)}: ${fmt(v)} в час`); });
+      tip.push(`${se.k === "all" ? "пешеходов" : se.k === "rest" ? "остальные маршруты" : routeName(se.k)}: ${S.mode === "share" ? pct(v) : fmt(v) + " в час"}`); });
     c.innerHTML = inner; c.title = tip.join("\n");
     c.onclick = () => { if (S.anchor == null) { S.anchor = i; } else { S.a = Math.min(S.anchor, i); S.b = Math.max(S.anchor, i); S.anchor = null; } update(); };
     cols.append(c);
     const sb = document.createElement("span"); sb.className = S.anchor === i || (S.anchor == null && picked && inRange(i)) ? "on" : ""; selbar.append(sb);
     const l = document.createElement("span"); l.textContent = NB <= 24 || i % Math.ceil(NB / 24) === 0 ? b.label : ""; labels.append(l);
   });
-  document.getElementById("stripTitle").textContent = S.mode === "all" ? "Пешеходов в час" : S.routes.size ? "Пешеходов в час на выбранных маршрутах" : "Пешеходов в час на главных маршрутах";
+  document.getElementById("stripTitle").textContent = { all: "Пешеходов в час, все", share: "Доли маршрутов: из прошедших кадр насквозь",
+    routes: S.routes.size ? "Пешеходов в час на выбранных маршрутах" : "Пешеходов в час на главных маршрутах" }[S.mode];
   const m = document.getElementById("stripMode"); m.innerHTML = "";
-  [["routes", "По маршрутам"], ["all", "Все"]].forEach(([k, name]) => { const b = document.createElement("button"); b.textContent = name;
+  [["routes", "По маршрутам"], ["share", "Доли маршрутов"], ["all", "Все"]].forEach(([k, name]) => { const b = document.createElement("button"); b.textContent = name;
     b.className = S.mode === k ? "on" : ""; b.onclick = () => { S.mode = k; update(); }; m.append(b); });
 }
 
