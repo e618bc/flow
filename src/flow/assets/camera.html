@@ -17,13 +17,13 @@ header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .back{color:var(--mut);display:inline-flex;align-items:center;gap:4px}.back:hover{color:var(--fg)}
 h1{font-size:18px;font-weight:800}.sub{color:var(--mut)}
 .right{margin-left:auto;display:flex;gap:2px;align-items:center}
-.strip{background:var(--p1);margin-top:10px;padding:8px 10px;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
-.cols{display:flex;gap:2px;height:46px;align-items:stretch}
-.col{flex:1;position:relative;cursor:pointer;background:transparent}
-.col:hover{background:var(--p2)}
-.col i{position:absolute;left:0;right:0;bottom:0;background:var(--p3)}
-.col.in i{background:var(--sel)}.col.anchor{background:var(--p2)}.col.anchor i{background:var(--sel)}
-.col.empty i{background:transparent;border-bottom:2px dashed var(--p3)}
+.strip{background:var(--p1);margin-top:10px;padding:8px 10px}
+.stripHead{display:flex;gap:2px;align-items:center;margin-bottom:6px}#stripTitle{font-weight:700;margin-right:auto}
+.cols{display:flex;gap:2px;height:96px;align-items:stretch}
+.col{flex:1;position:relative;cursor:pointer}.col:hover{background:var(--p2)}
+.col i{position:absolute;left:0;right:0}.col.out i{opacity:.25}.col.anchor{background:var(--p2)}
+.col.empty{box-shadow:inset 0 -2px 0 var(--p3)}
+.selbar{display:flex;gap:2px;height:4px;margin-top:3px}.selbar span{flex:1}.selbar span.on{background:var(--sel)}
 .labels{display:flex;gap:2px;margin-top:3px}.labels span{flex:1;color:var(--dim);font-size:10.5px;white-space:nowrap;overflow:hidden}
 .main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:2px;margin-top:2px}
 .panel{background:var(--p1);padding:10px}
@@ -71,10 +71,11 @@ body.lab-on .lab{display:block}.lab .rows{display:grid;grid-template-columns:rep
 <header><a class="back" href="/" id="back"></a><h1 id="title"></h1><span class="sub" id="period"></span>
 <div class="right"><span id="variant"></span><button id="theme" title="Тема"></button></div></header>
 <div class="lab" id="lab"><div class="rows" id="labRows"></div><div class="bottom"><textarea id="labNote" placeholder="Что ещё поменять в стиле (необязательно)"></textarea><button id="labCopy">Скопировать выбор</button></div></div>
-<div class="strip"><div><div class="cols" id="cols"></div><div class="labels" id="labels"></div></div><button id="reset"></button></div>
+<div class="strip"><div class="stripHead"><span id="stripTitle"></span><span id="stripMode" style="display:flex;gap:2px"></span><button id="reset"></button></div>
+<div class="cols" id="cols"></div><div class="selbar" id="selbar"></div><div class="labels" id="labels"></div></div>
 <div class="main">
  <div class="panel"><div class="tabs" id="tabs"></div><div id="view"></div><div class="legend" id="legend"></div><div class="note" id="layerNote"></div>
-  <h3 id="chartTitle">Пешеходов в час</h3><div id="chart"></div></div>
+</div>
  <div class="panel"><div class="people" id="people"></div></div>
 </div>
 <details class="foot" id="foot"></details>
@@ -97,7 +98,6 @@ const LAB = [
   ["nums", "Числа", [["bold", "Жирные"], ["regular", "Обычные"]]],
   ["sel", "Выделение", [["fg", "Тёмное"], ["acc", "Цвет акцента"], ["deep", "Насыщенный синий"]]],
   ["palette", "Цвета маршрутов", [["bright", "Яркие"], ["muted", "Приглушённые"], ["calm", "Спокойные"]]],
-  ["chart", "График", [["solid", "Столбики"], ["grid", "Со шкалой"], ["thin", "Тонкие"]]],
   ["lines", "Линии на фото", [["thick", "Толстые"], ["thin", "Тонкие"]]],
   ["photo", "Фото", [["color", "Цветное"], ["light", "Высветлено"], ["gray", "Чёрно-белое"]]],
 ];
@@ -140,17 +140,18 @@ const T = D.tracks; // бин, вид, x0, y0, x1, y1, длительность,
 const BIT = Object.fromEntries(TAGS.map((t, k) => [t, 1 << k]));
 
 // --- состояние: интервал бинов, выбранные маршруты, слой; хранится в адресе после # ---
-const S = { a: 0, b: NB - 1, anchor: null, routes: new Set(), layer: "routes" };
+const S = { a: 0, b: NB - 1, anchor: null, routes: new Set(), layer: "routes", mode: "routes" };
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.get("h")) { const [a, b] = p.get("h").split("-").map(Number); const ia = BINS.findIndex(x => new Date(x.start).getHours() === a), ib = BINS.findIndex(x => new Date(x.start).getHours() === (b - 1 + 24) % 24); if (ia >= 0) S.a = ia; if (ib >= 0) S.b = ib; }
   if (p.get("b")) { const [a, b] = p.get("b").split("-").map(Number); S.a = a; S.b = b; }
   if (p.get("r")) S.routes = new Set(p.get("r").split(",").filter(Boolean));
   if (p.get("l")) S.layer = p.get("l");
+  if (p.get("m")) S.mode = p.get("m");
 }
 function writeHash() {
   const p = new URLSearchParams(); if (S.a > 0 || S.b < NB - 1) p.set("b", `${S.a}-${S.b}`);
-  if (S.routes.size) p.set("r", [...S.routes].join(",")); if (S.layer !== "routes") p.set("l", S.layer);
+  if (S.routes.size) p.set("r", [...S.routes].join(",")); if (S.layer !== "routes") p.set("l", S.layer); if (S.mode !== "routes") p.set("m", S.mode);
   history.replaceState(null, "", "#" + p.toString());
 }
 const inRange = bi => bi >= S.a && bi <= S.b;
@@ -183,20 +184,36 @@ function header() {
   const r = document.getElementById("reset"); r.innerHTML = icon("rotate-ccw") + "Всё время"; r.onclick = () => { S.a = 0; S.b = NB - 1; S.anchor = null; update(); };
 }
 
-// --- полоса времени: клик по столбцу во всю высоту; первый — начало, второй — конец ---
+// --- полоса суток: выбор времени и столбики по часам. Клик по столбцу во всю высоту; первый — начало, второй — конец.
+// «По маршрутам» — столбик разбит на 8 главных маршрутов цветами стрелок (или на выбранные); «Все» — все пешеходы.
 function strip() {
-  const cols = document.getElementById("cols"), labels = document.getElementById("labels");
-  const v = BINS.map(b => has(b === undefined ? 0 : BINS.indexOf(b)) ? b.per_hour.walking : null), top = Math.max(...v.filter(x => x != null), 1);
-  cols.innerHTML = ""; labels.innerHTML = "";
+  const cols = document.getElementById("cols"), labels = document.getElementById("labels"), selbar = document.getElementById("selbar");
+  const per = BINS.map(b => b.observed_s / 3600), picked = S.a > 0 || S.b < NB - 1;
+  let series;
+  if (S.mode === "all") series = [{ k: "all", c: css("--dim"), v: BINS.map(b => b.counts.walking) }];
+  else { const keys = S.routes.size ? [...S.routes] : TOP.map(([k]) => k);
+    series = keys.map(k => ({ k, c: COLOR[k], v: new Array(NB).fill(0) })); const byKey = Object.fromEntries(series.map(x => [x.k, x]));
+    T.forEach(t => { if (t[1] !== 0) return; const x = byKey[routeKey(t)]; if (x) x.v[t[0]]++; }); }
+  const val = (se, i) => has(i) ? se.v[i] / per[i] : 0, top = Math.max(1, ...BINS.map((_, i) => series.reduce((s, se) => s + val(se, i), 0)));
+  const routeName = k => k.split("-").map(z => Z[z].id).join(" — ");
+  cols.innerHTML = labels.innerHTML = selbar.innerHTML = "";
   BINS.forEach((b, i) => {
-    const c = document.createElement("div"), ok = has(i) && b.per_hour.walking != null;
-    c.className = "col" + (ok ? "" : " empty") + (S.anchor === i ? " anchor" : (S.anchor == null && inRange(i) && (S.a > 0 || S.b < NB - 1) ? " in" : ""));
-    c.innerHTML = `<i style="height:${ok ? Math.max(3, b.per_hour.walking / top * 100) : 0}%"></i>`;
-    c.title = `${b.label}: ${ok ? fmt(b.per_hour.walking) + " пешеходов в час" : "нет записи"}`;
+    const c = document.createElement("div");
+    c.className = "col" + (has(i) ? "" : " empty") + (S.anchor === i ? " anchor" : "") + (S.anchor == null && picked && !inRange(i) ? " out" : "");
+    let y = 0, inner = "", tip = [b.label + (has(i) ? "" : ": нет записи")];
+    if (has(i)) series.forEach(se => { const v = val(se, i), hh = v / top * 100; if (!v) return;
+      inner += `<i style="bottom:${y}%;height:${hh}%;background:${se.c}"></i>`; y += hh;
+      tip.push(`${se.k === "all" ? "пешеходов" : routeName(se.k)}: ${fmt(v)} в час`); });
+    c.innerHTML = inner; c.title = tip.join("\n");
     c.onclick = () => { if (S.anchor == null) { S.anchor = i; } else { S.a = Math.min(S.anchor, i); S.b = Math.max(S.anchor, i); S.anchor = null; } update(); };
     cols.append(c);
-    const l = document.createElement("span"); l.textContent = BINS.length <= 24 || i % Math.ceil(BINS.length / 24) === 0 ? b.label : ""; labels.append(l);
+    const sb = document.createElement("span"); sb.className = S.anchor === i || (S.anchor == null && picked && inRange(i)) ? "on" : ""; selbar.append(sb);
+    const l = document.createElement("span"); l.textContent = NB <= 24 || i % Math.ceil(NB / 24) === 0 ? b.label : ""; labels.append(l);
   });
+  document.getElementById("stripTitle").textContent = S.mode === "all" ? "Пешеходов в час" : S.routes.size ? "Пешеходов в час на выбранных маршрутах" : "Пешеходов в час на главных маршрутах";
+  const m = document.getElementById("stripMode"); m.innerHTML = "";
+  [["routes", "По маршрутам"], ["all", "Все"]].forEach(([k, name]) => { const b = document.createElement("button"); b.textContent = name;
+    b.className = S.mode === k ? "on" : ""; b.onclick = () => { S.mode = k; update(); }; m.append(b); });
 }
 
 // --- фото места и слои ---
@@ -319,31 +336,6 @@ function legend() {
 }
 function toggleRoute(k) { if (!k) return; S.routes.has(k) ? S.routes.delete(k) : S.routes.add(k); update(); }
 
-// --- по часам: столбики; выбранные маршруты — их цветами ---
-const niceStep = m => { const p = Math.pow(10, Math.floor(Math.log10(m / 3))), r = m / 3 / p; return (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * p; };
-function chart() {
-  const W = 960, H = 120, n = NB, bw = W / n, el = document.getElementById("chart");
-  const per = BINS.map(b => b.observed_s / 3600);
-  let series;
-  // столбик разбит по маршрутам цветами стрелок; без выбора — 8 главных маршрутов (общий поток — в полосе суток сверху)
-  const keys = S.routes.size ? [...S.routes] : TOP.map(([k]) => k);
-  series = keys.map(k => ({ k, c: COLOR[k], v: new Array(n).fill(0) }));
-  const byKey = Object.fromEntries(series.map(x => [x.k, x]));
-  T.forEach(t => { if (t[1] !== 0) return; const x = byKey[routeKey(t)]; if (x) x.v[t[0]]++; });
-  document.getElementById("chartTitle").textContent = S.routes.size ? "Пешеходов в час по выбранным маршрутам" : "Пешеходов в час на главных маршрутах";
-  const tot = BINS.map((_, i) => has(i) ? series.reduce((s, x) => s + x.v[i] / per[i], 0) : 0);
-  const step = niceStep(Math.max(...tot, 1)), top = Math.ceil(Math.max(...tot, 1) / step) * step;
-  const L = STYLE.chart === "grid" ? 44 : 0, cw = (W - L) / n, barW = STYLE.chart === "thin" ? cw * 0.4 : cw - 2;
-  let s = `<svg viewBox="0 0 ${W} ${H + 18}" style="width:100%;display:block">`;
-  if (STYLE.chart === "grid") for (let v = 0; v <= top; v += step) { const y = H - v / top * (H - 4);
-    s += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--p2)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end">${fmt(v)}</text>`; }
-  BINS.forEach((b, i) => { const x = L + i * cw + 1; if (!has(i)) { s += `<rect x="${x}" y="${H - 2}" width="${barW}" height="2" fill="var(--p3)"/>`; return; }
-    let y = H; series.forEach(se => { const v = se.v[i] / per[i], hh = v / top * (H - 4); y -= hh;
-      s += `<rect x="${x}" y="${y}" width="${barW}" height="${hh}" fill="${se.c}" opacity="${inRange(i) ? 1 : 0.3}"><title>${b.label}, ${se.k === "rest" ? "остальные" : se.k.split("-").map(z => Z[z].id).join(" — ")}: ${fmt(v)} в час</title></rect>`; });
-    if (n <= 24 || i % Math.ceil(n / 24) === 0) s += `<text x="${x}" y="${H + 14}">${b.label}</text>`; });
-  el.innerHTML = s + "</svg>";
-}
-
 // --- люди: всё за выбранное время и маршруты ---
 function people() {
   const sel = T.filter(t => inRange(t[0]) && routeOk(t)), walk = sel.filter(t => t[1] === 0), all = sel.length || 1, nw = walk.length || 1, hrs = observedH();
@@ -377,8 +369,7 @@ function foot() {
   document.getElementById("foot").innerHTML = `<summary>${line}</summary><p>Детектор ${D.method.detector} (${D.method.device === "cpu" ? "процессор" : D.method.device}), ${D.method.fps} кадров в секунду. Сшито обрывов треков: ${fmt(D.method.stitched)}. Чаще всего теряем людей, которые идут плотной компанией, и мелких людей вдали; люди внутри машин не считаются. Скорость и плотность на квадратный метр — по автокалибровке камеры по росту прохожих${D.calibration ? ` (камера на высоте ${dec(D.calibration.calibration.C, 1)} м, наклон ${Math.round(D.calibration.calibration.theta_deg)}°)` : ""}. Зоны ${D.zones_drawn ? "настроены вручную" : "найдены автоматически по местам, где люди появляются и исчезают"}. Лица не распознаются, наружу уходят только числа.</p>`;
 }
 
-function update() { computeRoutes(); writeHash(); strip(); tabs(); view(); legend(); chart(); people(); }
-function draw() { paint(); chart(); legend(); if (S.layer === "matrix") view(); }
+function update() { computeRoutes(); writeHash(); strip(); tabs(); view(); legend(); people(); }
 applyStyle(); readHash(); header(); foot(); lab(); update();
 addEventListener("resize", () => paint());
 document.fonts.ready.then(() => paint());
