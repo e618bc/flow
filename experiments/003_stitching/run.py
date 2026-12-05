@@ -45,22 +45,11 @@ def owner(tracks: list[Track], t: float, foot: tuple[float, float], tol: float) 
     return None
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("run_dir", type=Path)
-    ap.add_argument("--max-tracks", type=int, default=40)
-    ap.add_argument("--min-duration", type=float, default=8.0)
-    args = ap.parse_args()
-
-    summary = json.loads((args.run_dir / "summary.json").read_text(encoding="utf-8"))
-    tcfg = TrackerConfig(fps=summary["fps"])
-    frames, size = load_person_frames(args.run_dir)
-    base = retrack(frames, size, tcfg, StitchConfig())
-    chosen = clean_tracks(base, args.min_duration, args.max_tracks)
-    print(f"треков в прогоне: {len(base)}, выбрано чистых длинных: {len(chosen)}", flush=True)
-
-    results = {mode: {g: {"recovered": 0, "wrong": 0, "missed": 0} for g in GAPS_S} for mode in ("stitch", "no_stitch")}
-    tested = {g: 0 for g in GAPS_S}
+def artificial_gaps(frames, size, tcfg: TrackerConfig, chosen: list[Track], st: StitchConfig,
+                    gaps: list[float]) -> tuple[dict, dict]:
+    """Прячем человека посреди чистого трека на gap секунд и смотрим, что сделает трекер со сшивателем."""
+    results = {g: {"recovered": 0, "wrong": 0, "missed": 0} for g in gaps}
+    tested = {g: 0 for g in gaps}
     W, H = size
     for tr in chosen:
         window = [(t, d) for t, d in frames if tr.first.t - MARGIN_S <= t <= tr.last.t + MARGIN_S]
@@ -69,7 +58,7 @@ def main() -> None:
         if not inner:
             continue
         mid = min(inner, key=lambda p: abs(p.t - (tr.first.t + tr.last.t) / 2)).t
-        for gap in GAPS_S:
+        for gap in gaps:
             g0, g1 = mid - gap / 2, mid + gap / 2
             hidden = {round(p.t, 3): p for p in tr.points if g0 <= p.t <= g1}
             pre_pts = [p for p in tr.points if p.t < g0]
@@ -92,22 +81,38 @@ def main() -> None:
                 keep[int(np.argmin(dist))] = dist.min() > 0.3 * p.h  # прячем ближайшую рамку
                 return d.select(keep)
 
-            for mode, st in (("stitch", StitchConfig()), ("no_stitch", replace(StitchConfig(), enabled=False))):
-                out = retrack(window, size, tcfg, st, edit)
-                tol = 0.15 * before.h
-                pre, post = owner(out, before.t, before.foot, tol), owner(out, after.t, after.foot, tol)
-                if pre is not None and pre == post:
-                    verdict = "recovered"
-                else:
-                    post_track = next((o for o in out if o.track_id == post), None)
-                    started_before = post_track is not None and post_track.first.t < g0 - 1e-6
-                    verdict = "wrong" if started_before else "missed"
-                results[mode][gap][verdict] += 1
+            out = retrack(window, size, tcfg, st, edit)
+            tol = 0.15 * before.h
+            pre, post = owner(out, before.t, before.foot, tol), owner(out, after.t, after.foot, tol)
+            if pre is not None and pre == post:
+                verdict = "recovered"
+            else:
+                post_track = next((o for o in out if o.track_id == post), None)
+                started_before = post_track is not None and post_track.first.t < g0 - 1e-6
+                verdict = "wrong" if started_before else "missed"
+            results[gap][verdict] += 1
+    table = {f"{g:.0f} с": {k: round(v / max(tested[g], 1), 3) for k, v in r.items()} for g, r in results.items()}
+    return table, {f"{g:.0f} с": n for g, n in tested.items()}
 
-    table = {mode: {f"{g:.0f} с": {k: round(v / max(tested[g], 1), 3) for k, v in r.items()} for g, r in res.items()}
-             for mode, res in results.items()}
-    out = {"run": str(args.run_dir), "cuts_tested": {f"{g:.0f} с": n for g, n in tested.items()}, "results": table,
-           "stitch_config": StitchConfig().__dict__}
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("run_dir", type=Path)
+    ap.add_argument("--max-tracks", type=int, default=40)
+    ap.add_argument("--min-duration", type=float, default=8.0)
+    args = ap.parse_args()
+
+    summary = json.loads((args.run_dir / "summary.json").read_text(encoding="utf-8"))
+    tcfg = TrackerConfig(fps=summary["fps"])
+    frames, size = load_person_frames(args.run_dir)
+    base = retrack(frames, size, tcfg, StitchConfig())
+    chosen = clean_tracks(base, args.min_duration, args.max_tracks)
+    print(f"треков в прогоне: {len(base)}, выбрано чистых длинных: {len(chosen)}", flush=True)
+
+    table = {}
+    for mode, st in (("stitch", StitchConfig()), ("no_stitch", replace(StitchConfig(), enabled=False))):
+        table[mode], tested = artificial_gaps(frames, size, tcfg, chosen, st, GAPS_S)
+    out = {"run": str(args.run_dir), "cuts_tested": tested, "results": table, "stitch_config": StitchConfig().__dict__}
     print(json.dumps(out, ensure_ascii=False, indent=2))
     (args.run_dir / "exp003_stitching.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
 

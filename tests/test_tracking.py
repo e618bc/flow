@@ -85,3 +85,28 @@ def test_track_is_emitted_only_after_max_gap():
             emitted_at = i / FPS
     last_seen = 9 / FPS
     assert emitted_at is not None and 4.0 < emitted_at - last_seen <= 4.0 + 1 / FPS + 1e-6
+
+
+def test_small_far_person_gets_shorter_stitch_window():
+    """Мелкого человека вдали (рамка ниже small_h кадра) сшиваем только через короткие разрывы."""
+    from flow.detection import Detections
+    from flow.tracking import PersonTracker, StitchConfig, TrackerConfig
+
+    def walk(st, gap_s, h):
+        tr = PersonTracker(1920, 1080, TrackerConfig(fps=5), st)
+        done = []
+        for k in range(60):
+            t = k / 5
+            if 4.0 <= t < 4.0 + gap_s:
+                done += tr.update(t, Detections.empty())
+                continue
+            x = 600 + 6 * h / 100 * k
+            box = [[x, 500 - h, x + 0.4 * h, 500]]
+            import numpy as np
+            done += tr.update(t, Detections(np.array(box, np.float32), np.array([0.9], np.float32), np.array([0], np.int32)))
+        return done + tr.flush()
+
+    st = StitchConfig(max_gap_s=6.0, small_h=0.08, small_max_gap_s=2.0)
+    assert len(walk(st, 3.0, h=200)) == 1  # крупный: разрыв 3 с сшит
+    assert len(walk(st, 3.0, h=60)) == 2  # мелкий: 3 с больше его предела 2 с — не сшиваем
+    assert len(walk(st, 1.0, h=60)) == 1

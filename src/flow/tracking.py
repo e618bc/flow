@@ -35,13 +35,16 @@ class TrackerConfig:
 @dataclass
 class StitchConfig:
     enabled: bool = True
-    max_gap_s: float = 4.0  # самый длинный разрыв, который сшиваем; он же задержка выдачи трека
+    max_gap_s: float = 6.0  # самый длинный разрыв, который сшиваем; он же задержка выдачи трека
     gate_base: float = 0.5  # допуск на место, в ростах человека
     gate_per_s: float = 0.5  # рост допуска с каждой секундой разрыва, в ростах
     max_log_size_ratio: float = 0.35  # допустимое отличие размера рамки, |ln(h1/h2)|
     max_speed: float = 3.0  # ограничение скорости при прогнозе, ростов в секунду
     velocity_window_s: float = 1.0  # по какому хвосту трека оцениваем скорость
     edge_margin: float = 0.01  # «у края кадра» — ближе этой доли ширины/высоты
+    # мелкие люди вдали: детектор их видит хуже, похожих рядом много — сшиваем только короткие разрывы
+    small_h: float = 0.08  # «мелкий» — рамка ниже этой доли высоты кадра; 0 — правило выключено
+    small_max_gap_s: float = 3.0  # подобрано в эксперименте 003 (tune.py)
 
 
 @dataclass
@@ -157,7 +160,7 @@ class PersonTracker:
         candidates = [
             tr
             for tid, tr in self.active.items()
-            if tid not in seen and 0 < t - tr.last.t <= self.st.max_gap_s
+            if tid not in seen and 0 < t - tr.last.t <= self._max_gap(tr)
             and not at_edge(tr.last, self.width, self.height, self.st.edge_margin)
         ]
         stitchable = [
@@ -187,6 +190,11 @@ class PersonTracker:
             track.raw_ids.append(raw)
             track.points.append(point)
             self.raw_to_track[raw] = track.track_id
+
+    def _max_gap(self, tr: Track) -> float:
+        if self.st.small_h > 0 and tr.last.h < self.st.small_h * self.height:
+            return min(self.st.small_max_gap_s, self.st.max_gap_s)
+        return self.st.max_gap_s
 
     def _stitch_cost(self, lost: Track, p: TrackPoint) -> float:
         """Насколько новая рамка похожа на продолжение потерянного трека; inf — точно нет."""
