@@ -159,3 +159,67 @@ class OverlayWriter:
 
     def close(self) -> None:
         self.video.close()
+
+
+def draw_zones(img: np.ndarray, zones: list[dict]) -> None:
+    """Зоны камеры (входы, двери, края) — тонкий контур и буква."""
+    H, W = img.shape[:2]
+    layer = img.copy()
+    for z in zones:
+        pts = (np.array(z["polygon"]) * [W, H]).astype(np.int32)
+        cv2.fillPoly(layer, [pts], (250, 250, 250))
+    cv2.addWeighted(layer, 0.12, img, 0.88, 0, dst=img)  # зоны — лёгкая заливка, не путать с рамками людей
+    for z in zones:
+        pts = (np.array(z["polygon"]) * [W, H]).astype(np.int32)
+        x, y = pts.mean(0).astype(int)
+        cv2.rectangle(img, (x - 16, y - 18), (x + 16, y + 14), (250, 250, 250), -1)
+        cv2.putText(img, z["id"], (x - 10, y + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (11, 9, 9), 2, cv2.LINE_AA)
+
+
+def render_run(run_dir: Path, out: Path, start: float = 0.0, duration: float = 60.0, zones: list[dict] | None = None,
+               out_width: int = 1280, display_fps: float = 15.0, warmup_s: float = 6.0) -> Path:
+    """Видео для показа по готовому прогону: трекинг заново по сохранённым детекциям (детектор не нужен),
+    кадры — из исходного видео. `start` — секунды от начала прогона. Головы пикселизуются."""
+    import json
+    from datetime import datetime
+
+    from flow.pipeline import track_frame
+    from flow.replay import load_frames
+    from flow.sources import read_frames
+    from flow.tracking import PersonTracker, StitchConfig, TrackerConfig
+
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    fps = summary["fps"]
+    frames, (w, h) = load_frames(run_dir)
+    by_t = {round(t * fps): d for t, d in frames}  # кадр анализа по номеру шага
+    t0 = summary.get("start_s", 0.0) + start
+    warm = min(warmup_s, start)
+    wall = datetime.fromisoformat(summary["start_wall"]) if summary.get("start_wall") else None
+    tracker = PersonTracker(w, h, TrackerConfig(fps=fps), StitchConfig())
+    painter = OverlayPainter(w, out_width, step_s=1.0 / fps)
+    writer = VideoWriter(out, display_fps)
+    every = max(1, round(display_fps / fps))
+    pending = []
+
+    def flush() -> None:
+        active = list(tracker.active.values())
+        for f in pending:
+            if f.t < t0 - 1e-6:
+                continue
+            img = f.image.copy()
+            if zones:
+                draw_zones(img, zones)
+            n = sum(1 for tr in active if box_at(tr, f.t, 1.5 / fps) is not None)
+            # своё время не пишем: у записей YouTube оно за часы расходится с часами камеры на кадре на секунды
+            writer.write(painter.draw(img, f.t, active, f"people in frame: {n}"))
+        pending.clear()
+
+    for i, f in enumerate(read_frames(summary["uri"], fps * every, t0 - warm, duration + warm, wall)):
+        pending.append(f)
+        if i % every == 0:
+            done = track_frame(tracker, f.t, by_t.get(round(f.t * fps), frames[0][1].select(np.zeros(0, bool))))
+            painter.finished(done)
+            flush()
+    flush()
+    writer.close()
+    return out

@@ -51,6 +51,13 @@ def main(argv: list[str] | None = None) -> None:
     cl.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов или папка камеры целиком")
     cl.add_argument("--review", type=Path, default=None, help="собрать страницу проверки человеком сюда (без пересчёта)")
 
+    rn = sub.add_parser("render", help="видео для показа по готовому прогону: рамки, следы, зоны, головы пикселизованы")
+    rn.add_argument("run", type=Path)
+    rn.add_argument("--out", type=Path, required=True)
+    rn.add_argument("--start", type=float, default=0.0, help="секунды от начала прогона")
+    rn.add_argument("--duration", type=float, default=60.0)
+    rn.add_argument("--camera", type=Path, default=None, help="папка камеры — нарисовать зоны")
+    rn.add_argument("--width", type=int, default=1280)
     ca = sub.add_parser("calibrate", help="автокалибровка камеры по росту и скорости пешеходов: метры и м/с без разметки")
     ca.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов камеры или папка камеры целиком")
     ca.add_argument("--camera", type=Path, required=True, help="папка камеры в configs/cameras — туда ляжет calibration.json")
@@ -67,6 +74,16 @@ def main(argv: list[str] | None = None) -> None:
 
         out = args.out or args.run_dirs[0].parent / "report.html" if len(args.run_dirs) > 1 else args.out or args.run_dirs[0] / "report.html"
         print(build_report(args.run_dirs, out, args.camera))
+    if args.command == "render":
+        import json
+
+        from flow.render import render_run
+
+        zones = None
+        if args.camera:
+            zones = json.loads((args.camera / "camera.json").read_text(encoding="utf-8")).get("zones")
+        print(render_run(args.run, args.out, args.start, args.duration, zones, args.width))
+        return
     if args.command == "calibrate":
         from flow.calibration import fit
 
