@@ -250,6 +250,11 @@ def write_stats(cam: Camera) -> Path:
     stats = report.compute(cam.runs(), cam.dir)
     out = cam.file("stats.json")
     out.write_text(json.dumps(stats, ensure_ascii=False), encoding="utf-8")
+    if cam.meta.get("zones"):  # зоны нарисованы вручную — рядом честный вид без ручной настройки
+        auto = report.compute(cam.runs(), cam.dir, auto_zones=True)
+        cam.file("stats_auto.json").write_text(json.dumps(auto, ensure_ascii=False), encoding="utf-8")
+    else:
+        cam.file("stats_auto.json").unlink(missing_ok=True)
     return out
 
 

@@ -179,4 +179,4 @@ tests/                тесты (Linux и Windows в GitHub Actions)
 
 ## Лицензии
 
-Код — наш. Ultralytics YOLO и YOLOE — AGPL-3.0: для хакатона годится, для закрытого продукта нужна коммерческая лицензия или модель под Apache-2.0 (RF-DETR). Трекер `trackers` — Apache-2.0. Шрифт Manrope — OFL.
+Код — наш. Ultralytics YOLO и YOLOE — AGPL-3.0: для хакатона годится, для закрытого продукта нужна коммерческая лицензия или модель под Apache-2.0 (RF-DETR). Трекер `trackers` — Apache-2.0. Шрифт Manrope — OFL. Иконки Lucide (`src/flow/assets/icons.json`) — ISC.

@@ -1,7 +1,8 @@
 """Приложение статистики для сотрудника службы: `flow app` → http://localhost:8000.
 
-- `/` — список камер карточками: место, период, сколько людей в час, час пик, профиль по часам;
-- `/camera/<камера>` — страница камеры (flow.report): карта, потоки, профиль, коляски, качество;
+- `/` — список камер: фото и название, поиск и сортировка (пешеходов в час, час пик, велосипеды, коляски);
+- `/camera/<камера>` — страница камеры (flow.report, assets/camera.html): время, маршруты, слои на фото, люди;
+- `/camera/<камера>/auto` — та же камера без ручной настройки: зоны найдены автоматически (честный показ);
 - `/api/cameras`, `/api/cameras/<камера>/stats.json` — то же числами, для выгрузки и интеграции.
 
 Данные — только из папки данных (data/cameras/*/stats.json, см. flow.camera). Приложение ничего не считает:
@@ -11,7 +12,6 @@
 from __future__ import annotations
 
 import base64
-import html
 import json
 import threading
 import webbrowser
@@ -31,17 +31,8 @@ def num(v: float) -> str:
     return f"{round(v):,}".replace(",", " ")
 
 
-def pct(share: float) -> str:
-    return f"{share * 100:.1f}".replace(".", ",") + "%"
-
-
-def duration(seconds: float) -> str:
-    h, m = divmod(round(seconds / 60), 60)
-    return f"{h} ч {m:02d} мин" if h else f"{m} мин"
-
-
 def card_data(cam: Camera) -> dict | None:
-    """Главное о месте для карточки — из stats.json камеры."""
+    """Главное о месте — из stats.json камеры: для сортировки списка и для /api/cameras."""
     s = cam.read("stats.json")
     if s is None:
         return None
@@ -51,67 +42,59 @@ def card_data(cam: Camera) -> dict | None:
         if v is not None and b["observed_s"] >= 60:
             hours.setdefault(datetime.fromisoformat(b["start"]).hour, []).append(v)
     profile = {h: sum(v) / len(v) for h, v in hours.items()}
-    p = s["period"]
-    t0, t1 = datetime.fromisoformat(p["start"]), datetime.fromisoformat(p["end"])
-    total = sum(s["totals"].get(m, 0) for m in s["modes"])
+    p, t = s["period"], s["totals"]
+    t0 = datetime.fromisoformat(p["start"])
+    total = sum(t.get(m, 0) for m in s["modes"])
+    obs_h = max(p["observed_s"], 1) / 3600
     peak = max(profile, key=profile.get) if profile else None
     return {
         "name": cam.name,
         "title": cam.title,
-        "date": f"{t0.day} {MONTHS[t0.month - 1]} {t0.year}" if s.get("has_wall_time") else "время записи не указано",
-        "span": f"{t0:%H:%M}–{t1:%H:%M}" if s.get("has_wall_time") else "",
-        "observed": duration(p["observed_s"]),
-        "pieces": p["runs"],
-        "per_hour": s["totals"]["walking"] / max(p["observed_s"], 1) * 3600,
+        "date": f"{t0.day} {MONTHS[t0.month - 1]} {t0.year}" if s.get("has_wall_time") else "",
+        "observed_h": round(obs_h, 2),
+        "per_hour": round(t["walking"] / obs_h),
         "peak_hour": peak,
-        "peak_value": profile.get(peak) if peak is not None else None,
-        "profile": profile,
-        "riders_share": (s["totals"].get("bicycle", 0) + s["totals"].get("motorcycle", 0)) / total if total else 0,
-        "strollers": s["totals"]["tags"].get("stroller", 0),
-        "wheelchairs": s["totals"]["tags"].get("wheelchair", 0),
+        "bicycle_share": round(t.get("bicycle", 0) / total, 4) if total else 0,
+        "strollers_per_1000": round(t["tags"].get("stroller", 0) / max(t["walking"], 1) * 1000, 2),
+        "wheelchairs_per_1000": round(t["tags"].get("wheelchair", 0) / max(t["walking"], 1) * 1000, 2),
         "has_bg": cam.file("background.jpg").exists(),
     }
 
 
-def sparkline(profile: dict[int, float], w: int = 480, h: int = 64) -> str:
-    top = max(profile.values(), default=0) or 1
-    bw = w / 24
-    bars = []
-    for hour in range(24):
-        x = hour * bw + 1
-        if hour in profile:
-            bh = max(2.0, profile[hour] / top * (h - 4))
-            bars.append(f'<rect x="{x:.1f}" y="{h - bh:.1f}" width="{bw - 2:.1f}" height="{bh:.1f}" fill="#fafafa"/>')
-        else:
-            bars.append(f'<rect x="{x:.1f}" y="{h - 2}" width="{bw - 2:.1f}" height="2" fill="#3f3f46"/>')
-    ticks = "".join(f'<span style="left:{hh / 24 * 100:.2f}%">{hh}</span>' for hh in (0, 6, 12, 18))
-    return (f'<svg viewBox="0 0 {w} {h}" preserveAspectRatio="none" class="spark">{"".join(bars)}</svg>'
-            f'<div class="ticks">{ticks}<span style="right:0">24</span></div>')
-
-
 def cards_page(data: Path) -> str:
-    cams = [(c, card_data(c)) for c in list_cameras(data)]
-    cams = [(c, d) for c, d in cams if d is not None]
-    cards = []
-    for cam, d in cams:
-        img = f'<img src="/camera/{cam.name}/background.jpg" alt="">' if d["has_bg"] else '<div class="noimg"></div>'
-        peak = (f'<div class="kv"><b>{d["peak_hour"]:02d}:00</b><span>час пик, {num(d["peak_value"])} в час</span></div>'
-                if d["peak_hour"] is not None else "")
-        extra = []
-        if d["riders_share"]:
-            extra.append(f'<div class="kv"><b>{pct(d["riders_share"])}</b><span>на велосипедах и мотоциклах</span></div>')
-        if d["strollers"] or d["wheelchairs"]:
-            extra.append(f'<div class="kv"><b>{d["strollers"]} / {d["wheelchairs"]}</b><span>детских колясок / кресел-колясок</span></div>')
-        cards.append(f'''<a class="card" href="/camera/{cam.name}">{img}
-<div class="body"><h2>{html.escape(d["title"])}</h2>
-<div class="meta">{d["date"]}{", " + d["span"] if d["span"] else ""}. Наблюдали {d["observed"]} ({d["pieces"]} отрезков)</div>
-<div class="kvs"><div class="kv"><b>{num(d["per_hour"])}</b><span>пешеходов в час в среднем</span></div>{peak}{"".join(extra)}</div>
-<div class="label">Пешеходов в час по времени суток</div>{sparkline(d["profile"])}</div></a>''')
-    empty = ('<div class="empty">Камер пока нет. Посчитайте видео: <code>uv run flow analyze ВИДЕО</code></div>'
-             if not cards else "")
-    return shell("Flow — камеры", f'''<header><div class="brand">Flow</div>
-<div class="lead">Пешеходные потоки по камерам города. Выберите место.</div></header>
-<main class="grid">{"".join(cards)}</main>{empty}''')
+    """Список камер: фото и название; поиск и сортировка — в браузере."""
+    items = [d for d in (card_data(c) for c in list_cameras(data)) if d is not None]
+    return shell("Flow — камеры", CARDS_BODY.replace("__CARDS__", json.dumps(items, ensure_ascii=False)))
+
+
+CARDS_BODY = """<div class="wrap"><header><h1>Flow</h1><span class="sub">Пешеходные потоки по камерам города</span>
+<div class="right"><button id="theme"></button></div></header>
+<div class="bar"><input id="q" placeholder="Поиск по названию" autocomplete="off">
+<select id="sort"><option value="title">По названию</option><option value="per_hour">Больше пешеходов в час</option>
+<option value="peak_hour">По часу пик</option><option value="bicycle_share">Больше велосипедов</option>
+<option value="strollers_per_1000">Больше детских колясок</option><option value="wheelchairs_per_1000">Больше кресел-колясок</option></select></div>
+<main class="grid" id="grid"></main></div>
+<script>
+const C = __CARDS__;
+const fmt = n => Math.round(n).toLocaleString("ru-RU"), dec = x => String(Math.round(x * 10) / 10).replace(".", ",");
+const VAL = { per_hour: c => fmt(c.per_hour) + " пешеходов в час", peak_hour: c => c.peak_hour == null ? "" : `пик в ${String(c.peak_hour).padStart(2, "0")}:00`,
+  bicycle_share: c => dec(c.bicycle_share * 100) + "% на велосипедах", strollers_per_1000: c => dec(c.strollers_per_1000) + " детских колясок на 1000",
+  wheelchairs_per_1000: c => dec(c.wheelchairs_per_1000) + " кресел-колясок на 1000" };
+const esc = s => s.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const q = document.getElementById("q"), sort = document.getElementById("sort"), grid = document.getElementById("grid");
+function render() {
+  const k = sort.value, words = q.value.toLowerCase().split(/\\s+/).filter(Boolean);
+  const list = C.filter(c => words.every(w => c.title.toLowerCase().includes(w)))
+    .sort((a, b) => k === "title" ? a.title.localeCompare(b.title, "ru") : k === "peak_hour" ? (a.peak_hour ?? 99) - (b.peak_hour ?? 99) : b[k] - a[k]);
+  grid.innerHTML = list.map(c => `<a class="card" href="/camera/${encodeURIComponent(c.name)}">${c.has_bg ? `<img src="/camera/${encodeURIComponent(c.name)}/background.jpg" alt="">` : '<div class="noimg"></div>'}
+    <div class="body"><h2>${esc(c.title)}</h2>${VAL[k] ? `<div class="val">${VAL[k](c)}</div>` : ""}</div></a>`).join("")
+    || (C.length ? '<div class="empty">Ничего не найдено</div>' : '<div class="empty">Камер пока нет. Посчитайте видео: <code>uv run flow analyze ВИДЕО</code></div>');
+  localStorage.setItem("flow_sort", k);
+}
+sort.value = localStorage.getItem("flow_sort") || "title"; q.oninput = sort.onchange = render; render();
+const th = document.getElementById("theme"), setTheme = d => { document.body.classList.toggle("dark", d); th.textContent = d ? "Светлая" : "Тёмная"; localStorage.setItem("flow_dark", d ? "1" : ""); };
+setTheme(!!localStorage.getItem("flow_dark")); th.onclick = () => setTheme(!document.body.classList.contains("dark"));
+</script>"""
 
 
 def shell(title: str, body: str) -> str:
@@ -120,23 +103,20 @@ def shell(title: str, body: str) -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title><style>
 @font-face{{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,{fonts["latin"]}) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}}
 @font-face{{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,{fonts["cyrillic"]}) format("woff2");unicode-range:U+0400-045F}}
+:root{{--bg:#fafafa;--p1:#f4f4f5;--p2:#e4e4e7;--p3:#d4d4d8;--fg:#09090b;--mut:#52525b;--acc:#2563eb}}
+body.dark{{--bg:#09090b;--p1:#18181b;--p2:#27272a;--p3:#3f3f46;--fg:#fafafa;--mut:#a1a1aa;--acc:#3b82f6}}
 *{{box-sizing:border-box;margin:0;padding:0;border:0;border-radius:0}}
-body{{background:#09090b;color:#fafafa;font-family:Manrope,system-ui,sans-serif;font-size:14px;padding:20px 24px;max-width:1440px;margin:0 auto}}
-header{{display:flex;align-items:baseline;gap:16px;margin-bottom:16px}}
-.brand{{font-size:22px;font-weight:800}}.lead{{color:#a1a1aa}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:2px}}
-.card{{background:#18181b;color:inherit;text-decoration:none;display:block}}
-.card:hover{{background:#27272a}}
-.card img,.noimg{{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#27272a}}
-.body{{padding:14px 16px 16px}}h2{{font-size:18px;font-weight:800}}
-.meta{{color:#a1a1aa;font-size:12.5px;margin:4px 0 12px}}
-.kvs{{display:grid;grid-template-columns:repeat(2,1fr);gap:2px;margin-bottom:14px}}
-.kv{{background:#09090b;padding:8px 10px}}.kv b{{display:block;font-size:20px;font-weight:800}}
-.kv span{{color:#a1a1aa;font-size:12px}}
-.label{{color:#a1a1aa;font-size:12px;margin-bottom:6px}}
-.spark{{width:100%;height:64px;display:block}}
-.ticks{{position:relative;height:16px;color:#71717a;font-size:11px}}.ticks span{{position:absolute;top:2px}}
-.empty{{background:#18181b;padding:24px;color:#a1a1aa}}code{{background:#27272a;padding:1px 5px;color:#fafafa}}
+body{{background:var(--bg);color:var(--fg);font-family:Manrope,system-ui,sans-serif;font-size:13.5px}}
+.wrap{{max-width:1600px;margin:0 auto;padding:14px 20px 24px}}
+header{{display:flex;align-items:center;gap:14px}}h1{{font-size:18px;font-weight:800}}.sub{{color:var(--mut)}}
+.right{{margin-left:auto}}button,input,select{{font:inherit;color:inherit;background:var(--p2);padding:6px 10px}}
+button{{cursor:pointer}}button:hover{{background:var(--p3)}}
+.bar{{display:flex;gap:2px;margin:12px 0 2px}}input{{flex:1;max-width:420px;background:var(--p1);outline:none}}input:focus{{background:var(--p2)}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:2px}}
+.card{{background:var(--p1);color:inherit;text-decoration:none;display:block}}.card:hover{{background:var(--p2)}}
+.card img,.noimg{{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:var(--p2)}}
+.body{{padding:8px 10px 10px}}h2{{font-size:14px;font-weight:700}}.val{{color:var(--mut);font-size:12px;margin-top:2px}}
+.empty{{background:var(--p1);padding:20px;color:var(--mut)}}code{{background:var(--p2);padding:1px 5px}}
 </style></head><body>{body}</body></html>"""
 
 
@@ -150,23 +130,27 @@ class App:
         d = self.data / "cameras" / name
         return load(d) if (d / "camera.json").exists() and name and "/" not in name and ".." not in name else None
 
-    def camera_page(self, cam: Camera) -> str | None:
-        stats_path = cam.file("stats.json")
+    def camera_page(self, cam: Camera, auto: bool = False) -> str | None:
+        """Страница камеры; auto — честный вид без ручной настройки зон (stats_auto.json)."""
+        stats_path = cam.file("stats_auto.json" if auto else "stats.json")
         if not stats_path.exists():
             return None
-        mtime = stats_path.stat().st_mtime
+        key = f"{cam.name}:{auto}"
+        mtime = max(stats_path.stat().st_mtime, (ASSETS / "camera.html").stat().st_mtime)  # правка шаблона — без перезапуска
         with self._lock:
-            hit = self._cache.get(cam.name)
+            hit = self._cache.get(key)
             if hit and hit[0] == mtime:
                 return hit[1]
         from flow.report import page
 
-        html_page = page(json.loads(stats_path.read_text(encoding="utf-8")), cam.dir).replace(
-            '<div class="brand">Flow</div>',
-            '<a class="brand" href="/" style="color:inherit;text-decoration:none">Flow</a>'
-            '<a href="/" style="color:#a1a1aa;text-decoration:none;margin-left:12px">Все камеры</a>', 1)
+        stats = json.loads(stats_path.read_text(encoding="utf-8"))
+        if cam.file("stats_auto.json").exists():
+            base = f"/camera/{cam.name}"
+            stats["camera"]["variants"] = [{"href": base, "label": "Зоны настроены вручную", "on": not auto},
+                                           {"href": base + "/auto", "label": "Без ручной настройки", "on": auto}]
+        html_page = page(stats, cam.dir)
         with self._lock:
-            self._cache[cam.name] = (mtime, html_page)
+            self._cache[key] = (mtime, html_page)
         return html_page
 
 
@@ -189,8 +173,8 @@ def make_handler(app: App):
                 if not parts:
                     return self.send(200, cards_page(app.data).encode(), "text/html; charset=utf-8")
                 if parts[0] == "camera" and len(parts) >= 2 and (cam := app.camera(parts[1])):
-                    if len(parts) == 2:
-                        page = app.camera_page(cam)
+                    if len(parts) == 2 or parts[2:] == ["auto"]:
+                        page = app.camera_page(cam, auto=len(parts) == 3)
                         if page is None:
                             return self.send(404, "Для камеры ещё нет статистики: flow stats".encode(), "text/plain; charset=utf-8")
                         return self.send(200, page.encode(), "text/html; charset=utf-8")

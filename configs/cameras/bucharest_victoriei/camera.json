@@ -147,5 +147,11 @@
     "lat": 44.443,
     "lon": 26.097,
     "tz": "Europe/Bucharest"
+  },
+  "count_check": {
+    "precision": 1.0,
+    "recall": 0.88,
+    "events": 17,
+    "source": "experiments/005_count_check"
   }
 }
