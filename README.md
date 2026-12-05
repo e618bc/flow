@@ -61,6 +61,20 @@ uv run flow analyze --camera bucharest_victoriei --sample-minutes 10 --order spr
 
 `--sample-minutes 10` — по 10 минут каждого часа: профиль суток за шестую часть времени. Без него считаются сутки целиком (на видеокарте 2–3 часа на камеру). Видео по 13–16 ГБ скачаются в `data/videos/`.
 
+### Эфир для показа
+
+Работа на живом потоке камеры в реальном времени — картинка с рамками, следами и зонами (головы пикселизованы) и счётчики, которые обновляются на ходу:
+
+```
+uv run flow live https://www.youtube.com/watch?v=cHvDpDOX3aM --camera configs/cameras/kabukicho2
+```
+
+Откроется http://localhost:8001. Источник — трансляция YouTube, `rtsp://…` с IP-камеры, поток `.m3u8` или видеофайл (читается в темпе реального времени, как камера). Канал Кабукитё начинает новую трансляцию каждые 12 часов (в 06:00 и 18:00 по Токио); ссылка на текущую — строка с `is_live` и «Kabukicho Live Camera Stream 2»:
+
+```
+uvx --from "yt-dlp[default,deno]" yt-dlp --flat-playlist --playlist-end 4 --print "%(id)s %(live_status)s %(title)s" https://www.youtube.com/channel/UChKERpE7Um0Uq1btm_a9g5A/streams
+```
+
 ### Windows
 
 1. Установить uv в PowerShell: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`, затем закрыть и снова открыть PowerShell.
@@ -110,6 +124,7 @@ data/videos/               скачанные видео
 |---|---|
 | `uv run flow analyze ИСТОЧНИК` | всё от видео до статистики (см. выше) |
 | `uv run flow app` | приложение статистики: список камер → страница камеры |
+| `uv run flow live ИСТОЧНИК --camera ПАПКА_КАМЕРЫ` | эфир для показа: живой поток с рамками и счётчиками |
 | `uv run flow stats [КАМЕРЫ]` | пересчитать `stats.json` после правки зон или новых прогонов |
 | `uv run flow run ВИДЕО --out ПАПКА [--render]` | один прогон: детекции, треки, сводка, видео с наложением |
 | `uv run flow classify ПРОГОНЫ` | второй этап по трекам: детские коляски, кресла-коляски |

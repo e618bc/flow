@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> None:
 
     lv = sub.add_parser("live", help="живой поток в реальном времени: страница с картинкой и счётчиками (localhost)")
     lv.add_argument("uri", help="трансляция YouTube, rtsp://…, поток .m3u8 или видеофайл (читается в темпе реального времени)")
-    lv.add_argument("--camera", type=Path, default=None, help="папка камеры в configs/cameras — название и зоны")
+    lv.add_argument("--camera", type=Path, default=None, help="папка камеры (data/cameras/ИМЯ или configs/cameras/ИМЯ) — название и зоны")
     lv.add_argument("--fps", type=float, default=5.0, help="сколько кадров в секунду анализировать (не больше)")
     lv.add_argument("--weights", default=DEFAULT_WEIGHTS, help="веса детектора; скачаются сами, если их нет")
     lv.add_argument("--imgsz", default=DEFAULT_IMGSZ, help="вход детектора, ВЫСОТАxШИРИНА или одна ширина")
