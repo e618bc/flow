@@ -68,7 +68,7 @@ uv run flow analyze --camera bucharest_victoriei --sample-minutes 10 --order spr
 Работа на живом потоке камеры в реальном времени — картинка с рамками, следами и зонами (головы пикселизованы) и счётчики, которые обновляются на ходу:
 
 ```
-uv run flow live https://www.youtube.com/watch?v=cHvDpDOX3aM --camera data/cameras/kabukicho2
+uv run flow live "https://www.youtube.com/watch?v=cHvDpDOX3aM" --camera data/cameras/kabukicho2
 ```
 
 Откроется http://localhost:8001. Источник — трансляция YouTube, `rtsp://…` с IP-камеры, поток `.m3u8` или видеофайл (читается в темпе реального времени, как камера). Канал Кабукитё начинает новую трансляцию каждые 12 часов (в 06:00 и 18:00 по Токио); ссылка на текущую — строка с `is_live` и «Kabukicho Live Camera Stream 2»:
