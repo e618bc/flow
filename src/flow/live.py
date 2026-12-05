@@ -768,8 +768,8 @@ aside{display:grid;gap:2px;align-content:start;overflow:auto}
 <div class="kpi"><div class="v" id="in_frame">0</div><div class="l">людей в кадре сейчас</div></div>
 <div class="kpi"><div class="v" id="passed">0</div><div class="l">прошли с начала сеанса</div><div class="n" id="passed_note"></div></div>
 <div class="pair">
-<div class="kpi"><div class="v" id="fps">0</div><div class="l">кадров в секунду</div><div class="n" id="fps_note"></div></div>
-<div class="kpi"><div class="v" id="latency">0</div><div class="l">задержка, с</div><div class="n" id="latency_note"></div></div>
+<div class="kpi"><div class="v" id="fps">0</div><div class="l">кадров в секунду анализа</div><div class="n" id="fps_note"></div></div>
+<div class="kpi"><div class="v" id="latency">0</div><div class="l">задержка обработки, с</div><div class="n" id="latency_note"></div></div>
 </div>
 <div class="kpi"><div class="v" id="started"></div><div class="l">начало сеанса</div><div class="n" id="uptime"></div></div>
 <div class="panel" id="flows_panel"><h3>Потоки между зонами</h3><div id="flows"></div></div>
@@ -790,20 +790,18 @@ function show(d) {
   st.className = d.status === "идёт" ? "on" : "warn";
   $("in_frame").textContent = num(d.in_frame);
   $("passed").textContent = num(d.passed);
-  $("passed_note").textContent = `человек засчитывается через ${num(d.max_gap_s)} с после того, как ушёл из кадра`;
+  $("passed_note").textContent = `засчитываем через ${num(d.max_gap_s)} с после ухода из кадра`;
   $("fps").textContent = num(d.fps, 1);
-  $("fps_note").textContent = `анализа из ${num(d.target_fps)} заданных`;
+  $("fps_note").textContent = `не больше ${num(d.target_fps)}`;
   $("latency").textContent = d.latency_s == null ? "нет" : num(d.latency_s, 2);
-  $("latency_note").textContent = d.live_lag_s != null
-    ? `от кадра до разметки; от съёмки ${num(d.live_lag_s, 1)} с, из них доставка YouTube`
-    : "от кадра до разметки";
+  $("latency_note").textContent = d.live_lag_s != null ? `от съёмки ${num(d.live_lag_s, 1)} с с доставкой YouTube` : "";
   const t0 = new Date(d.started);
   $("started").textContent = t0.toLocaleTimeString("ru-RU");
   $("uptime").textContent = `${t0.toLocaleDateString("ru-RU")}, идёт ${dur(d.uptime_s)}`;
   const fp = $("flows_panel");
   fp.style.display = d.zones.length ? "" : "none";
   if (d.zones.length) {
-    const rows = d.flows.slice(0, 6).map(f => `<div class="flow">` +
+    const rows = d.flows.slice(0, 5).map(f => `<div class="flow">` +
       `<div class="leg"><b>из</b><span class="z">${esc(f.from)}</span>${esc(f.from_name)}</div><div class="n">${num(f.n)}</div>` +
       `<div class="leg"><b>в</b><span class="z">${esc(f.to)}</span>${esc(f.to_name)}</div></div>`).join("");
     $("flows").innerHTML = d.flows.length
@@ -813,7 +811,7 @@ function show(d) {
   const size = d.frame_size[0] ? `кадр ${d.frame_size[0]}×${d.frame_size[1]}` : "";
   $("meta").textContent = [`детектор ${d.detector}, ${d.device === "cuda" ? "видеокарта" : "процессор"}` +
     (d.detect_ms != null ? `, ${num(d.detect_ms)} мс на кадр` : ""), size,
-    `обработано кадров ${num(d.frames)}`, `пропущено ради реального времени ${num(d.skipped)}`,
+    `обработано кадров ${num(d.frames)}, пропущено ради реального времени ${num(d.skipped)}`,
     d.reconnects ? `переподключений ${num(d.reconnects)}` : ""].filter(Boolean).join("; ");
 }
 show(__STATS__);
