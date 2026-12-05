@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -50,6 +51,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--data", type=Path, default=None, help="папка данных (по умолчанию data или $FLOW_DATA)")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--no-browser", action="store_true", help="не открывать браузер")
+    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 — открыть в локальную сеть (нужен пароль)")
+    ap.add_argument("--password", default=None, help="пароль для входа (или переменная FLOW_APP_PASSWORD); имя — любое")
 
     st = sub.add_parser("stats", help="пересчитать stats.json камер (после новых прогонов или правки зон)")
     st.add_argument("cameras", nargs="*", help="имена камер; по умолчанию все")
@@ -133,7 +136,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "app":
         from flow.app import serve
 
-        serve(args.data or default_data(), args.port, open_browser=not args.no_browser)
+        serve(args.data or default_data(), args.port, open_browser=not args.no_browser, host=args.host,
+              password=args.password or os.environ.get("FLOW_APP_PASSWORD"))
         return
     if args.command == "report":
         from flow.report import build as build_report

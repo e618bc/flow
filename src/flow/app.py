@@ -11,7 +11,9 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
+import socket
 import threading
 import webbrowser
 from datetime import datetime
@@ -144,7 +146,36 @@ class App:
         return html_page
 
 
-def make_handler(app: App):
+def password_ok(header: str | None, password: str | None) -> bool:
+    """HTTP Basic: имя любое, пароль — заданный. Без пароля доступ открыт (только для 127.0.0.1)."""
+    if not password:
+        return True
+    if not header or not header.startswith("Basic "):
+        return False
+    try:
+        given = base64.b64decode(header[6:]).decode("utf-8").split(":", 1)[1]
+    except (ValueError, IndexError, UnicodeDecodeError):
+        return False
+    return hmac.compare_digest(given.encode(), password.encode())
+
+
+def lan_addresses() -> list[str]:
+    """Адреса этого компьютера в локальной сети — чтобы подсказать ссылку для других устройств."""
+    found = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # пакет не уходит: так ОС лишь выбирает сетевой интерфейс
+            found.add(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        found.update(a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
+    except OSError:
+        pass
+    return sorted(a for a in found if not a.startswith("127."))
+
+
+def make_handler(app: App, password: str | None = None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):  # тихо: только ошибки
             pass
@@ -158,6 +189,12 @@ def make_handler(app: App):
             self.wfile.write(body)
 
         def do_GET(self):  # noqa: N802
+            if not password_ok(self.headers.get("Authorization"), password):
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="traffic", charset="UTF-8"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             parts = [unquote(p) for p in self.path.split("?")[0].strip("/").split("/") if p]
             try:
                 if not parts:
@@ -185,12 +222,21 @@ def make_handler(app: App):
     return Handler
 
 
-def serve(data: Path, port: int = 8000, open_browser: bool = True) -> None:
+def serve(data: Path, port: int = 8000, open_browser: bool = True, host: str = "127.0.0.1",
+          password: str | None = None) -> None:
+    """host 0.0.0.0 — открыть в локальную сеть; тогда пароль обязателен (HTTP Basic, имя любое)."""
+    local = host in ("127.0.0.1", "localhost", "::1")
+    if not local and not password:
+        raise SystemExit("В сеть — только с паролем: flow app --host 0.0.0.0 --password ПАРОЛЬ "
+                         "(или переменная окружения FLOW_APP_PASSWORD)")
     app = App(data)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+    server = ThreadingHTTPServer((host, port), make_handler(app, password))
     url = f"http://localhost:{port}"
     cams = [c for c in list_cameras(data) if c.file("stats.json").exists()]
     print(f"Система анализа общественного трафика: {url}  (камер со статистикой: {len(cams)}, папка данных: {data.resolve()})", flush=True)
+    if not local:
+        for a in lan_addresses():
+            print(f"В локальной сети: http://{a}:{port}  (имя — любое, пароль — заданный)", flush=True)
     print("Остановить: Ctrl+C", flush=True)
     if open_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
