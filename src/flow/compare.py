@@ -13,9 +13,12 @@ from __future__ import annotations
 import html
 import itertools
 import json
+import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+
+import cv2
 
 from flow.detection import Detections, Detector
 from flow.pipeline import track_frame
@@ -70,6 +73,9 @@ class _Detections:
         return d
 
 
+WARMUP_S = 6.0  # трекер начинает раньше куска, чтобы люди в начале не «появлялись» посреди кадра
+
+
 def render_clip(uri: str, clip: Clip, v: Variant, out: Path, fps: float, start_wall: datetime | None,
                 dets: _Detections, out_width: int = 960, display_fps: float = 15.0) -> dict:
     """Ролик одного куска одним вариантом; возвращает счётчики для подписи.
@@ -79,7 +85,8 @@ def render_clip(uri: str, clip: Clip, v: Variant, out: Path, fps: float, start_w
     и рамки на них интерполируются. Задержка только при отрисовке, на трекинг она не влияет.
     """
     every = max(1, round(display_fps / fps))
-    frames = read_frames(uri, fps * every, clip.start_s, clip.duration_s, start_wall)
+    warmup = min(WARMUP_S, clip.start_s)
+    frames = read_frames(uri, fps * every, clip.start_s - warmup, clip.duration_s + warmup, start_wall)
     first = next(frames, None)
     if first is None:
         return {"tracks": 0, "stitched": 0, "raw_tracks": 0}
@@ -87,22 +94,30 @@ def render_clip(uri: str, clip: Clip, v: Variant, out: Path, fps: float, start_w
     tracker = PersonTracker(w, h, TrackerConfig(**{**v.tracker.__dict__, "fps": fps}), v.stitch)
     painter = OverlayPainter(w, out_width, step_s=1.0 / fps)
     writer = VideoWriter(out, fps * every)
+    poster = out.with_suffix(".jpg")
+    poster.unlink(missing_ok=True)
     finished = 0
     pending = []  # кадры между анализами, ждут следующего кадра анализа
 
     def flush() -> None:
         active = list(tracker.active.values())
         for f in pending:
+            if f.t < clip.start_s - 1e-6:  # прогрев: трекер работает, кадры не пишем
+                continue
             clock = f.wall_time.strftime("%H:%M:%S") if f.wall_time else f"{f.t:7.1f} s"
             caption = f"{clock}   active: {len(tracker.active)}   stitched: {tracker.stats['stitched']}"
-            writer.write(painter.draw(f.image, f.t, active, caption))
+            img = painter.draw(f.image, f.t, active, caption)
+            if not poster.exists():  # картинка до загрузки ролика: страница не грузит все видео сразу
+                cv2.imwrite(str(poster), img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            writer.write(img)
         pending.clear()
 
     for i, frame in enumerate(itertools.chain([first], frames)):
         pending.append(frame)
         if i % every == 0:
             done = track_frame(tracker, frame.t, dets.get(v, clip, frame.t, frame.image))
-            finished += len(done)
+            if frame.t >= clip.start_s - 1e-6:
+                finished += len(done)
             painter.finished(done)
             flush()
     flush()
@@ -113,8 +128,10 @@ def render_clip(uri: str, clip: Clip, v: Variant, out: Path, fps: float, start_w
 
 def build(uri: str, comparisons: list[Comparison], out_dir: Path, fps: float = 5.0,
           start_wall: datetime | None = None) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "clips").mkdir(exist_ok=True)
+    # собираем во временной папке и подменяем целиком: открытая страница не увидит недописанных роликов
+    final_dir, out_dir = out_dir, out_dir.with_name(out_dir.name + ".building")
+    shutil.rmtree(out_dir, ignore_errors=True)
+    (out_dir / "clips").mkdir(parents=True)
     dets = _Detections()
     stats: dict[str, dict] = {}
     for comp in comparisons:
@@ -124,9 +141,10 @@ def build(uri: str, comparisons: list[Comparison], out_dir: Path, fps: float = 5
                 print(f"{name} …", flush=True)
                 stats[name] = render_clip(uri, clip, v, out_dir / "clips" / name, fps, start_wall, dets)
     (out_dir / "stats.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
-    page = out_dir / "index.html"
-    page.write_text(_page(comparisons, stats, start_wall), encoding="utf-8")
-    return page
+    (out_dir / "index.html").write_text(_page(comparisons, stats, start_wall), encoding="utf-8")
+    shutil.rmtree(final_dir, ignore_errors=True)
+    out_dir.rename(final_dir)
+    return final_dir / "index.html"
 
 
 def _page(comparisons: list[Comparison], stats: dict, start_wall: datetime | None) -> str:
@@ -143,7 +161,7 @@ def _page(comparisons: list[Comparison], stats: dict, start_wall: datetime | Non
             vids = "".join(
                 f'<figure><figcaption><b>{"ABCDEFG"[i]}</b>. {esc(v.label)}<br><small>треков: '
                 f'{stats[f"{qid}__{v.key}.mp4"]["tracks"]}, сшиваний: {stats[f"{qid}__{v.key}.mp4"]["stitched"]}</small>'
-                f'</figcaption><video src="clips/{qid}__{v.key}.mp4" muted playsinline preload="metadata"></video></figure>'
+                f'</figcaption><video src="clips/{qid}__{v.key}.mp4" poster="clips/{qid}__{v.key}.jpg" muted playsinline preload="none"></video></figure>'
                 for i, v in enumerate(comp.variants)
             )
             choices = "".join(
