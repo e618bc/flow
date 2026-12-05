@@ -155,6 +155,7 @@ footer{color:var(--z500);font-size:11px;margin-top:12px;display:flex;gap:24px;fl
   <div class="panel"><h3>Направления</h3><div class="split" id="dirSplit"></div><svg id="dirChart" width="100%" height="90"></svg>
    <div class="hint">Выше оси — к камере, ниже — от камеры. Утром и вечером направления меняются местами — так видно, куда идут на работу и обратно.</div></div>
   <div class="panel"><h3>Откуда и куда, между зонами</h3><div class="rows" id="od"></div><div class="hint" id="odHint"></div></div>
+  <div class="panel" id="doorsPanel"><h3>Входы в здания</h3><div class="rows" id="doors"></div><div class="hint">Зашли — трек кончился у входа, вышли — начался у входа, прошли мимо — были рядом, но не зашли. Доля зашедших — оценка привлекательности места для торговли и аренды.</div></div>
  </div>
 </div>
 <section class="services" id="services"></section>
@@ -357,6 +358,18 @@ function od() {
   document.getElementById("odHint").textContent = `${names}. ${D.zones_drawn ? "Зоны размечены для камеры один раз" : "Зоны предложены автоматически по местам, где люди входят в кадр и уходят вдаль"}. Маршрут целиком (вход и выход в зонах) — у ${full} из ${tr.length} (${pct(full, tr.length)}); остальные треки оборвались посреди кадра. Вошли и вышли в одной зоне: ${same}.`;
 }
 
+function doors() {
+  const tr = sel().filter(t => t[1] === 0), ids = D.zones.map((z, i) => i).filter(i => D.zones[i].kind === "door");
+  const P = document.getElementById("doorsPanel");
+  if (!ids.length) { P.style.display = "none"; return; }
+  document.getElementById("doors").innerHTML = ids.map(i => {
+    const z = D.zones[i], inn = tr.filter(t => t[10] === i).length, out = tr.filter(t => t[9] === i).length;
+    const past = tr.filter(t => (t[11] & (1 << i)) && t[9] !== i && t[10] !== i).length, share = inn / Math.max(inn + past, 1);
+    return `<div style="grid-template-columns:1fr repeat(4,58px)"><span class="k">${z.id} — ${z.name}</span><span class="num">${inn}</span><span class="num">${out}</span><span class="num">${past}</span><span class="num" style="color:#fbbf24">${Math.round(100 * share)}%</span></div>`;
+  }).join("");
+  document.getElementById("doors").insertAdjacentHTML("afterbegin", `<div style="grid-template-columns:1fr repeat(4,58px);color:#71717a;font-size:11px"><span></span><span class="num" style="color:#71717a">зашли</span><span class="num" style="color:#71717a">вышли</span><span class="num" style="color:#71717a">мимо</span><span class="num" style="color:#71717a">зашёл</span></div>`);
+}
+
 function tags() {
   const all = D.tracks.filter(t => binOn(t[0])), walk = all.filter(t => t[1] === 0);
   const rows = D.tags_order.map((tag, k) => [TAG_NAMES[tag], walk.filter(t => t[8] & (1 << k)).length, walk.length]);
@@ -388,7 +401,7 @@ function services() {
   document.getElementById("method").innerHTML = `<span>Детектор ${m.detector || ""} на ${m.device === "cuda" ? "видеокарте" : "процессоре"}, ${fmt(m.fps)} кадров/с, трекинг со сшиванием разрывов по времени, месту и движению</span><span>Интенсивность — на час наблюдения: выборки и сплошная запись сравнимы</span><span>Flow · КАНТКОД 2026</span>`;
 }
 
-function render() { buttons(); kpis(); timeline(); directions(); od(); tags(); quality(); drawMap(); }
+function render() { buttons(); kpis(); timeline(); directions(); od(); doors(); tags(); quality(); drawMap(); }
 document.getElementById("allTime").onclick = () => { st.bins.clear(); render(); };
 window.addEventListener("resize", () => { timeline(); directions(); drawMap(); });
 header(); services(); render();

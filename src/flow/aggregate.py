@@ -137,14 +137,30 @@ class Zones:
     def __init__(self, drawn: list[dict], ends: list[dict]):
         self.drawn = bool(drawn)
         if drawn:
-            self.zones = [{"id": z["id"], "name": z["name"], "polygon": z["polygon"]} for z in drawn]
-            self.zones.append({"id": "X", "name": "другие края кадра", "polygon": None})
+            self.zones = [{"id": z["id"], "name": z["name"], "kind": z.get("kind", "edge"), "polygon": z["polygon"]}
+                          for z in drawn]
+            self.zones.append({"id": "X", "name": "другие края кадра", "kind": "edge", "polygon": None})
             self.centers = None
         else:  # предложение: группы концов треков у края кадра и вдали; концы посреди кадра не участвуют
             pts = np.array([[e["x"], e["y"]] for e in ends if is_boundary(e)])
             self.centers = kmeans(pts, AUTO_ZONES)[0] if len(pts) >= AUTO_ZONES else np.zeros((0, 2))
-            self.zones = [{"id": chr(65 + i), "name": f"зона {chr(65 + i)}", "polygon": None}
+            self.zones = [{"id": chr(65 + i), "name": f"зона {chr(65 + i)}", "kind": "edge", "polygon": None}
                           for i in range(len(self.centers))]
+        # окрестность входа: прямоугольник зоны, расширенный на половину размера, — «прошёл мимо двери»
+        self.near = []
+        for i, z in enumerate(self.zones):
+            if z["kind"] == "door" and z["polygon"]:
+                xs, ys = [p[0] for p in z["polygon"]], [p[1] for p in z["polygon"]]
+                bw, bh = max(xs) - min(xs), max(ys) - min(ys)
+                self.near.append((i, min(xs) - bw / 2, max(xs) + bw / 2, min(ys) - bh / 2, max(ys) + bh / 2))
+
+    def doors_passed(self, path: list[list[float]]) -> int:
+        """Битовая маска входов, мимо которых прошёл трек (точка пути в окрестности входа)."""
+        mask = 0
+        for i, x0, x1, y0, y1 in self.near:
+            if any(x0 <= p[1] <= x1 and y0 <= p[2] <= y1 for p in path):
+                mask |= 1 << i
+        return mask
 
     def classify(self, e: dict) -> int:
         if self.drawn:
@@ -215,7 +231,8 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
     stops, paths = [], [[] for _ in range(n_bins)]
     zs = Zones(zones or [], [e for r in runs for tr in r.tracks if max(p[3] for p in tr["path"]) >= FAR_H
                              for e in (tr["appear"], tr["disappear"])])
-    # по учтённому треку: [бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки-биты, зона0, зона1]
+    # по учтённому треку: [бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки-биты, зона0, зона1,
+    # входы рядом — биты]
     compact = []
     for r in runs:
         dt = 1.0 / r.fps
@@ -242,7 +259,7 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
             mask = sum(1 << k for k, tag in enumerate(TAGS) if tag in tr.get("tags", []))
             compact.append([bi, mi, round(a["x"], 4), round(a["y"], 4), round(d["x"], 4), round(d["y"], 4),
                             round(tr["duration_s"], 1), None if rs is None else round(rs, 2), mask,
-                            zs.classify(a), zs.classify(d)])
+                            zs.classify(a), zs.classify(d), zs.doors_passed(tr["path"])])
             for _, x, y, _h in tr["path"]:
                 cell = min(int(y * gy), gy - 1) * gx + min(int(x * gx), gx - 1)
                 key = f"{mi}:{cell}"
@@ -295,7 +312,7 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
         "bins": bins,
         "tags_order": list(TAGS),
         "modes": list(MODES),
-        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв)
+        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв), входы рядом
         "scene": scene is not None,
         "grid": list(GRID),
         "heat": [[[int(k.split(":")[0]), int(k.split(":")[1]), round(v, 1)] for k, v in h.items()] for h in heat],
