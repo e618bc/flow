@@ -55,6 +55,11 @@ def say(text: str) -> None:
     print(text, flush=True)
 
 
+def minutes(seconds: float) -> str:
+    m, s = divmod(round(seconds), 60)
+    return f"{m} мин {s:02d} с" if m else f"{s} с"
+
+
 def yt_dlp() -> list[str]:
     uv = shutil.which("uv")
     if uv is None:
@@ -295,7 +300,15 @@ def analyze(source: str | None, camera: str | None, data: Path, title: str | Non
                 say(f"[{done + failed}/{len(todo)}] {e}")
     if failed:
         say(f"С ошибкой: {failed} — запустите команду ещё раз")
+    t_track = time.time() - t0
     finish(cam, scene)
+    t_total = time.time() - t0
     say(f"\nГотово. Статистика: {cam.file('stats.json')}")
+    if todo:
+        video_s = sum(c.duration_s or 0 for c in todo)
+        per_min = f" ({t_total / video_s:.1f} мин обработки на минуту видео)" if video_s else ""
+        say(f"Время обработки: {minutes(t_total)} на {minutes(video_s)} видео{per_min}. "
+            f"Распознавание и треки — {minutes(t_track)}, второй этап, калибровка и статистика — "
+            f"{minutes(t_total - t_track)}.")
     say("Открыть приложение: uv run flow app")
     return cam

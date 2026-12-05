@@ -29,6 +29,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="flow", description="Анонимная аналитика пешеходных потоков")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    dl = sub.add_parser("download", help="скачать тестовое видео (Токио, Кабукитё) и заранее подготовить модели")
+    dl.add_argument("--minutes", type=int, default=20, choices=(20, 5), help="длина ролика: 20 (по умолчанию) или 5 минут")
+    dl.add_argument("--youtube", action="store_true", help="взять тот же кусок из записи на YouTube, а не с GitHub")
+    dl.add_argument("--data", type=Path, default=None, help="папка данных (по умолчанию data или $FLOW_DATA)")
+
     a = sub.add_parser("analyze", help="всё от видео до статистики: обработать, посчитать, собрать stats.json")
     a.add_argument("source", nargs="?", default=None,
                    help="видеофайл, ссылка на YouTube или поток (rtsp://…); без него — видео из списка камеры --camera")
@@ -115,6 +120,11 @@ def main(argv: list[str] | None = None) -> None:
             for d in getattr(args, key):
                 expanded += [d] if (d / "summary.json").exists() else sorted(p.parent for p in d.glob("*/summary.json"))
             setattr(args, key, expanded)
+    if args.command == "download":
+        from flow.download import download
+
+        download(args.data or default_data(), args.minutes, args.youtube)
+        return
     if args.command == "analyze":
         from flow.analyze import analyze
 
