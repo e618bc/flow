@@ -1,6 +1,11 @@
 {
   "name": "bucharest_victoriei",
   "title": "Бухарест, Calea Victoriei",
+  "timezone": "UTC+2",
   "source": "https://www.youtube.com/channel/UCE5jk2omKe23EUKPJtHlzEg",
-  "note": "Неподвижная камера над улицей: широкий тротуар, вход в кафе, проезжая часть с велополосой. Карта сцены — Mask2Former Swin-L (эксперимент 002)."
+  "note": "Неподвижная камера над улицей: широкий тротуар, вход в кафе, проезжая часть с велополосой. Карта сцены — Mask2Former Swin-L (эксперимент 002).",
+  "videos": [
+    {"file": "victoriei_2026-12-04_0000.mp4", "youtube": "nfhbXC1XZTY", "start_wall": "2026-12-04T00:00:00", "hours": 12},
+    {"file": "victoriei_2026-12-04_1200.mp4", "youtube": "5MMJPzDV51I", "start_wall": "2026-12-04T12:00:27", "hours": 12}
+  ]
 }

@@ -1,0 +1,11 @@
+{
+  "name": "kabukicho2",
+  "title": "Токио, Синдзюку, Кабукитё",
+  "timezone": "UTC+9",
+  "source": "https://www.youtube.com/channel/UChKERpE7Um0Uq1btm_a9g5A",
+  "note": "Kabukicho Live Camera Stream 2: неподвижная камера над пешеходной улицей у TOHO Cinemas, деревьев нет; посередине кадра столб с табличкой. Канал публикует 12-часовые архивы (06:00–18:00 и 18:00–06:00 по Токио). Время начала архивов — по метаданным YouTube.",
+  "videos": [
+    {"file": "kabukicho2_2026-12-04_0600jst.mp4", "youtube": "-VpOgtvAm4s", "start_wall": "2026-12-04T06:00:12", "hours": 12},
+    {"file": "kabukicho2_2026-12-04_1800jst.mp4", "youtube": "Mb7S7p4U-a4", "start_wall": "2026-12-04T18:00:13", "hours": 12}
+  ]
+}

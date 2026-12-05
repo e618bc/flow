@@ -40,14 +40,20 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--sample", type=int, default=60, help="сколько треков показать")
 
     rt = sub.add_parser("retrack", help="пересчитать треки по сохранённым детекциям с текущими настройками")
-    rt.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов (можно несколько, например runs/day/h*)")
+    rt.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов или папка камеры целиком (runs/kabukicho2)")
 
     rp = sub.add_parser("report", help="страница для города: агрегаты по прогонам камеры (один HTML-файл)")
-    rp.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов одной камеры")
+    rp.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов одной камеры или папка камеры целиком")
     rp.add_argument("--camera", type=Path, default=None, help="папка камеры в configs/cameras (название, карта сцены)")
     rp.add_argument("--out", type=Path, default=None, help="куда записать; по умолчанию report.html рядом с прогонами")
 
     args = parser.parse_args(argv)
+    for key in ("run_dirs",):  # папка камеры вместо списка часов: берём все прогоны внутри (на Windows * не раскрывается)
+        if hasattr(args, key):
+            expanded = []
+            for d in getattr(args, key):
+                expanded += [d] if (d / "summary.json").exists() else sorted(p.parent for p in d.glob("*/summary.json"))
+            setattr(args, key, expanded)
     if args.command == "report":
         from flow.report import build as build_report
 

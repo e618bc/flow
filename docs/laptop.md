@@ -1,13 +1,15 @@
 # Ноутбук с видеокартой: посчитать сутки видео
 
-Инструкция для Windows-ноутбука с видеокартой NVIDIA (у нас RTX 5070). Итог — треки людей за сутки 04.12.2026 с камеры Бухареста, по часам. Команды вводятся в **PowerShell** (Пуск → набрать «PowerShell» → открыть).
+Инструкция для Windows-ноутбука с видеокартой NVIDIA (у нас RTX 5070). Итог — треки людей за сутки по часам и страница для города. Две камеры, обе — записи 4 декабря 2026:
 
-**Сколько времени** (оценка, на ноутбуке ещё не мерили):
-- подготовка — 20–40 минут;
-- загрузка видео — 20–60 минут, зависит от интернета;
-- счёт — 2–4 часа.
+1. **Токио, Кабукитё** (`configs/cameras/kabukicho2`) — главная для показа: пешеходная улица без деревьев. Считаем первой.
+2. **Бухарест, Calea Victoriei** (`configs/cameras/bucharest_victoriei`) — улица с деревьями, сложный случай.
 
-**Место на диске:** около 35 ГБ: видео 27 ГБ, окружение 4 ГБ, результаты до 0,5 ГБ.
+Команды вводятся в **PowerShell** (Пуск → набрать «PowerShell» → открыть).
+
+**Сколько времени на одну камеру** (оценка, на ноутбуке ещё не мерили): загрузка видео — 20–60 минут (зависит от интернета), счёт — 2–4 часа. Подготовка (шаги 1–5) — один раз, 20–40 минут.
+
+**Место на диске:** около 70 ГБ на обе камеры (видео ~32 ГБ на камеру, окружение 4 ГБ, результаты до 1 ГБ).
 
 ## 1. Драйвер видеокарты
 
@@ -76,36 +78,45 @@ powercfg /change hibernate-timeout-ac 0
 ## 6. Проба на одной минуте
 
 ```powershell
-uv run python scripts/bucharest_day.py --data C:\flow_data --out runs\test --hours 15 --sample-minutes 1
+uv run python scripts/day.py --camera configs/cameras/kabukicho2 --data C:\flow_data --out runs\test --hours 12 --sample-minutes 1
 ```
 
-Скачает второй файл суток (~13 ГБ, дальше он пригодится) и посчитает минуту 15:00–15:01. Проверить в выводе:
+Скачает дневной файл Кабукитё (~16 ГБ, дальше он пригодится) и посчитает минуту 12:00–12:01. Проверить в выводе:
 - `Устройство: видеокарта NVIDIA (CUDA)` — если написано «процессор», значит видеокарта не подхватилась (шаг 4);
 - `скорость N× реального времени` — ожидаем больше 3.
 
 Первый запуск сам скачает веса нейросети (~20 МБ).
 
-## 7. Сутки целиком
+## 7. Сутки Кабукитё, потом Бухарест
 
 ```powershell
-uv run python scripts/bucharest_day.py --data C:\flow_data
+uv run python scripts/day.py --camera configs/cameras/kabukicho2 --data C:\flow_data
 ```
 
-Скачает первый файл и посчитает все 24 часа, по два часа одновременно. По ходу печатает строки вида `[5/24] 07:00: треков 412, скорость 9.5× реального времени, осталось ~95 мин`.
+Скачает второй файл и посчитает все 24 часа, по два часа одновременно. По ходу печатает строки вида `[5/24] 04.12 10:00: треков 812, скорость 9.5× реального времени, осталось ~95 мин`. В конце соберёт страницу `runs\kabukicho2\report.html` — открыть в браузере.
+
+Когда закончится — то же для Бухареста:
+
+```powershell
+uv run python scripts/day.py --camera configs/cameras/bucharest_victoriei --data C:\flow_data
+```
 
 **Если прервалось** (ошибка, перезагрузка, закрыли окно) — запустить ту же команду ещё раз: готовые часы пропускаются, недоделанный час начинается заново, недокачанное видео докачивается.
 
-Если видеокарте не хватает памяти (`CUDA out of memory` в `runs\bucharest_day\hNN\log.txt`) — добавить `--workers 1`.
+Если видеокарте не хватает памяти (`CUDA out of memory` в `log.txt` часа) — добавить `--workers 1`.
+
+**Если код обновился** (команда написала в чат): `git pull`, затем та же команда. Готовые часы пересчитывать не нужно — треки пересчитываются из сохранённых детекций командой `uv run flow retrack runs\kabukicho2` за минуты, страница — `uv run flow report runs\kabukicho2 --camera configs\cameras\kabukicho2 --out runs\kabukicho2\report.html`.
 
 ## 8. Отправить результаты
 
 ```powershell
-Compress-Archive runs\bucharest_day bucharest_day.zip
+Compress-Archive runs\kabukicho2 kabukicho2.zip
+Compress-Archive runs\bucharest_victoriei bucharest.zip
 ```
 
-Архив — до нескольких сотен МБ. Отправить команде (Telegram, Google Диск). Видео пересылать не нужно.
+Архив — до нескольких сотен МБ на камеру. Отправить команде (Telegram, Google Диск). Видео пересылать не нужно.
 
-Что внутри: по папке на час (`h00` … `h23`): `tracks.jsonl` — треки, `detections.parquet` — все детекции (по ним можно пересчитать трекинг без видео), `summary.json` — сводка и скорость, `log.txt` — лог. В `day_summary.json` — число треков по часам.
+Что внутри: по папке на час (`20261204_0600` …): `tracks.jsonl` — треки, `detections.parquet` — все детекции (по ним можно пересчитать трекинг без видео), `summary.json` — сводка и скорость, `log.txt` — лог; `report.html` — страница для города.
 
 ## Если что-то пошло не так
 
@@ -114,7 +125,7 @@ Compress-Archive runs\bucharest_day bucharest_day.zip
 | `uv` не найден | закрыть и заново открыть PowerShell после шага 2 |
 | `torch.cuda.is_available()` — `False` | обновить драйвер NVIDIA (шаг 1), перезагрузить |
 | yt-dlp: `Sign in to confirm you're not a bot` | подождать 10–15 минут или сменить сеть (например, раздать интернет с телефона), запустить снова |
-| yt-dlp: `Requested format is not available` | скачать вручную без `-f 137` (нужен ffmpeg: `winget install --id Gyan.FFmpeg -e`): `uvx --from "yt-dlp[default,deno]" yt-dlp -P C:\flow_data -o "victoriei_2026-12-04_0000.mp4" --merge-output-format mp4 "https://www.youtube.com/watch?v=nfhbXC1XZTY"` (второй файл — `victoriei_2026-12-04_1200.mp4`, запись `5MMJPzDV51I`) |
-| час упал с ошибкой | открыть `runs\bucharest_day\hNN\log.txt`, прислать последние строки команде; остальные часы считаются дальше |
+| yt-dlp: `Requested format is not available` | скачать вручную без `-f 137` (нужен ffmpeg: `winget install --id Gyan.FFmpeg -e`): `uvx --from "yt-dlp[default,deno]" yt-dlp -P C:\flow_data -o "<имя файла>" --merge-output-format mp4 "https://www.youtube.com/watch?v=<запись>"` — имена файлов и записи есть в `camera.json` камеры |
+| час упал с ошибкой | открыть `log.txt` в папке этого часа, прислать последние строки команде; остальные часы считаются дальше |
 
 Подробнее про видео — [data.md](data.md).
