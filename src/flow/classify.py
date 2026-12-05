@@ -21,11 +21,13 @@ import cv2
 
 from flow.sources import read_frames
 
-PROMPTS = ["person", "stroller", "wheelchair", "kick scooter", "shopping cart", "suitcase", "bicycle", "dog"]
+# цели + «отвлекающие» классы: у каждого объекта остаётся один лучший класс (NMS без учёта класса),
+# поэтому велосипед, мопед или сумка-тележка не засчитываются как самокат или кресло-коляска
+PROMPTS = ["person", "stroller", "wheelchair", "kick scooter", "shopping cart", "suitcase", "bicycle", "motorcycle", "dog"]
 TARGETS = ("stroller", "wheelchair", "kick scooter")  # что ищем; остальные классы — чтобы не путать с ними
 TARGET_NAMES = {"stroller": "детская коляска", "wheelchair": "кресло-коляска", "kick scooter": "самокат"}
 WEIGHTS = Path("weights/yoloe-26s-seg.pt")
-BAKED = Path("weights/yoloe-26s-flow.pt")  # словарь запечён: CLIP при работе не нужен
+BAKED = Path("weights/yoloe-26s-flow2.pt")  # словарь запечён: CLIP при работе не нужен
 CROPS_PER_TRACK = 2
 MIN_H = 0.07  # вырезки только для людей не мельче этой доли кадра — мельче объект не разглядеть
 CROP_SIDE = 640
@@ -68,6 +70,17 @@ def crop_box(p: list[float], W: int, H: int) -> tuple[int, int, int, int]:
     return x1, y1, x2, y2
 
 
+def score_boxes(boxes: list[list]) -> dict[str, float]:
+    """Уверенность по целевым классам на одной вырезке. Объект засчитывается, если стоит на земле у ног
+    человека в центре вырезки: низ рамки ниже 60% вырезки, рамка заходит в среднюю полосу 30–70% по ширине.
+    Человек в вырезке занимает строки 13–80% (см. crop_box)."""
+    out: dict[str, float] = {}
+    for name, conf, x1, _, x2, y2 in boxes:
+        if name in TARGETS and y2 >= 0.6 and x2 >= 0.3 and x1 <= 0.7 and conf > out.get(name, 0.0):
+            out[name] = conf
+    return out
+
+
 def classify_run(run_dir: Path, model=None, far_h: float = 0.06) -> dict:
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     W, H = summary["frame_size"]
@@ -81,6 +94,7 @@ def classify_run(run_dir: Path, model=None, far_h: float = 0.06) -> dict:
     crops_dir = run_dir / "crops"
     crops_dir.mkdir(exist_ok=True)
     scores: dict[int, dict[str, float]] = {}
+    raw: dict[int, list[dict]] = {}  # все рамки по вырезкам: фильтры можно менять без нейросети
     best_crop: dict[int, dict[str, str]] = {}
     t0, n = time.time(), 0
     start, dur = summary.get("start_s", 0.0), summary["video_seconds"]
@@ -96,24 +110,27 @@ def classify_run(run_dir: Path, model=None, far_h: float = 0.06) -> dict:
             if crop.size == 0:
                 continue
             big = cv2.resize(crop, (CROP_SIDE, CROP_SIDE), interpolation=cv2.INTER_CUBIC)
-            r = list(model.predict(big, imgsz=CROP_SIDE, conf=LOW_CONF, verbose=False))[0]
+            r = list(model.predict(big, imgsz=CROP_SIDE, conf=LOW_CONF, agnostic_nms=True, verbose=False))[0]
             n += 1
-            s = scores.setdefault(tid, {})
-            for (bx1, _, bx2, _), c, cls in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist()):
-                name = r.names[int(cls)]
-                if name not in TARGETS:
-                    continue
-                # объект должен касаться средней трети вырезки — там человек, а не сосед сбоку
-                if bx2 < CROP_SIDE / 3 or bx1 > 2 * CROP_SIDE / 3:
-                    continue
-                if c > s.get(name, 0.0):
-                    s[name] = round(float(c), 3)
-                    fname = f"{tid}_{k}.jpg"
-                    cv2.imwrite(str(crops_dir / fname), cv2.resize(crop, (256, 256)), [cv2.IMWRITE_JPEG_QUALITY, 80])
-                    best_crop.setdefault(tid, {})[name] = fname
+            boxes = [[r.names[int(c)], round(float(cf), 3), *[round(v / CROP_SIDE, 3) for v in b]]
+                     for b, cf, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist())
+                     if r.names[int(c)] != "person"]
+            fname = f"{tid}_{k}.jpg"
+            raw.setdefault(tid, []).append({"k": k, "t": p[0], "crop": fname, "boxes": boxes})
+            if any(b[0] in TARGETS for b in boxes):  # вырезка нужна только для проверки человеком
+                cv2.imwrite(str(crops_dir / fname), cv2.resize(crop, (256, 256)), [cv2.IMWRITE_JPEG_QUALITY, 80])
+    for tid, crops in raw.items():
+        s: dict[str, float] = {}
+        for c in crops:
+            for name, conf in score_boxes(c["boxes"]).items():
+                if conf > s.get(name, 0.0):
+                    s[name] = conf
+                    best_crop.setdefault(tid, {})[name] = c["crop"]
+        scores[tid] = s
     with open(run_dir / "classify.jsonl", "w", encoding="utf-8") as f:
         for tid, s in scores.items():
-            f.write(json.dumps({"track_id": tid, "scores": s, "crops": best_crop.get(tid, {})}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"track_id": tid, "scores": s, "crops": best_crop.get(tid, {}), "raw": raw.get(tid, [])},
+                               ensure_ascii=False) + "\n")
     found = {c: sum(1 for s in scores.values() if s.get(c, 0) >= 0.1) for c in TARGETS}
     return {"run": str(run_dir), "tracks": len(tracks), "crops": n, "seconds": round(time.time() - t0, 1),
             "found_at_0.1": found}
@@ -131,10 +148,14 @@ def review_page(run_dirs: list[Path], out: Path) -> Path:
         for line in f.read_text(encoding="utf-8").splitlines():
             r = json.loads(line)
             for cls, conf in r["scores"].items():
-                crop = d / "crops" / r["crops"].get(cls, "")
-                if crop.is_file():
-                    items.append({"key": f"{d.name}:{r['track_id']}:{cls}", "cls": cls, "conf": conf,
-                                  "img": base64.b64encode(crop.read_bytes()).decode()})
+                name = r["crops"].get(cls, "")
+                crop = d / "crops" / name
+                if not crop.is_file():
+                    continue
+                box = next((b[2:] for c in r.get("raw", []) if c["crop"] == name for b in c["boxes"]
+                            if b[0] == cls and b[1] == conf), None)
+                items.append({"key": f"{d.name}:{r['track_id']}:{cls}", "cls": cls, "conf": conf, "box": box,
+                              "img": base64.b64encode(crop.read_bytes()).decode()})
     items.sort(key=lambda i: (TARGETS.index(i["cls"]), -i["conf"]))
     html = REVIEW.replace("__ITEMS__", json.dumps(items)).replace("__NAMES__", json.dumps(TARGET_NAMES, ensure_ascii=False))
     out.write_text(html, encoding="utf-8")
@@ -147,7 +168,8 @@ REVIEW = r"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>�
 body{background:#09090b;color:#fafafa;font-family:Manrope,system-ui,sans-serif;font-size:13px;padding:16px 20px}
 h1{font-size:18px;font-weight:800;margin-bottom:4px}h2{font-size:13px;font-weight:700;color:#d4d4d8;margin:16px 0 6px;text-transform:uppercase;letter-spacing:.06em}
 .muted{color:#a1a1aa;margin-bottom:10px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:2px}
-.card{background:#18181b;padding:6px}.card img{width:100%;display:block}.row{display:flex;gap:2px;margin-top:4px}
+.card{background:#18181b;padding:6px}.card img{width:100%;display:block}.pic{position:relative}
+.pic div{position:absolute;outline:2px solid #fbbf24}.row{display:flex;gap:2px;margin-top:4px}
 .card .c{color:#a1a1aa;font-size:11px;margin-top:4px}
 button{flex:1;font:inherit;font-weight:700;background:#27272a;color:#e4e4e7;padding:6px;cursor:pointer}
 button.yes.on{background:#4ade80;color:#09090b}button.no.on{background:#f87171;color:#09090b}
@@ -155,7 +177,7 @@ button.yes.on{background:#4ade80;color:#09090b}button.no.on{background:#f87171;c
 .bar button{flex:0 0 auto;padding:8px 14px;background:#fafafa;color:#09090b}
 </style></head><body>
 <h1>Проверка второго этапа: коляски, кресла-коляски, самокаты</h1>
-<div class="muted">Для каждой вырезки: есть ли у человека в центре этот объект? «Да» — есть, «нет» — нет (или объект у соседа). Сортировка — по уверенности модели, сверху самые уверенные. Отметки сохраняются в браузере; в конце — «скопировать результат» и вставить в чат.</div>
+<div class="muted">Жёлтая рамка — что нашла модель. Для каждой вырезки: есть ли у человека в центре этот объект? «Да» — есть, «нет» — нет (или объект у соседа). Сортировка — по уверенности модели, сверху самые уверенные. Отметки сохраняются в браузере; в конце — «скопировать результат» и вставить в чат.</div>
 <div class="bar"><button id="copy">Скопировать результат</button><span id="stat" class="muted" style="margin:0"></span></div>
 <div id="root"></div>
 <script>
@@ -167,7 +189,7 @@ function render() {
     const its = ITEMS.filter(i => i.cls === cls); if (!its.length) return;
     root.insertAdjacentHTML("beforeend", `<h2>${NAMES[cls]} — ${its.length}</h2><div class="grid" id="g_${cls.replace(" ", "_")}"></div>`);
     const g = root.lastElementChild;
-    its.forEach(i => g.insertAdjacentHTML("beforeend", `<div class="card"><img src="data:image/jpeg;base64,${i.img}"><div class="c">уверенность ${i.conf.toFixed(2)}</div><div class="row"><button class="yes ${ans[i.key] === 1 ? "on" : ""}" data-k="${i.key}" data-v="1">да</button><button class="no ${ans[i.key] === 0 ? "on" : ""}" data-k="${i.key}" data-v="0">нет</button></div></div>`));
+    its.forEach(i => g.insertAdjacentHTML("beforeend", `<div class="card"><div class="pic"><img src="data:image/jpeg;base64,${i.img}">${i.box ? `<div style="left:${100 * i.box[0]}%;top:${100 * i.box[1]}%;width:${100 * (i.box[2] - i.box[0])}%;height:${100 * (i.box[3] - i.box[1])}%"></div>` : ""}</div><div class="c">уверенность ${i.conf.toFixed(2)}</div><div class="row"><button class="yes ${ans[i.key] === 1 ? "on" : ""}" data-k="${i.key}" data-v="1">да</button><button class="no ${ans[i.key] === 0 ? "on" : ""}" data-k="${i.key}" data-v="0">нет</button></div></div>`));
   });
   root.querySelectorAll("button[data-k]").forEach(b => b.onclick = () => { ans[b.dataset.k] = +b.dataset.v; localStorage.setItem(KEY, JSON.stringify(ans)); render(); });
   const done = Object.keys(ans).length; document.getElementById("stat").textContent = `отмечено ${done} из ${ITEMS.length}`;

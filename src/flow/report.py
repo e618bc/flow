@@ -150,7 +150,7 @@ footer{color:var(--z500);font-size:11px;margin-top:12px;display:flex;gap:24px;fl
    <div class="legend" id="legend"></div>
   </div>
   <div class="pair">
-   <div class="panel"><h3>Что при себе и на чём</h3><div class="rows" id="tags"></div></div>
+   <div class="panel"><h3>С кем, что при себе и на чём</h3><div class="rows" id="tags"></div></div>
    <div class="panel"><h3>Качество данных</h3><div class="rows" id="quality"></div></div>
   </div>
  </div>
@@ -403,6 +403,9 @@ function tags() {
   const all = D.tracks.filter(t => binOn(t[0])), walk = all.filter(t => t[1] === 0);
   const rows = D.tags_order.map((tag, k) => [TAG_NAMES[tag], walk.filter(t => t[8] & (1 << k)).length, walk.length]);
   rows.push(["на велосипеде", all.filter(t => t[1] === 1).length, all.length], ["на мотоцикле", all.filter(t => t[1] === 2).length, all.length]);
+  if (walk.some(t => t[13] != null))  // группы — по трекам в метрах (эксперимент 011), идут рядом не меньше 4 с
+    rows.unshift(["идут одни", walk.filter(t => t[13] === 1).length, walk.length], ["вдвоём", walk.filter(t => t[13] === 2).length, walk.length],
+                 ["втроём и больше", walk.filter(t => t[13] >= 3).length, walk.length]);
   const mx = Math.max(1, ...rows.map(r => r[1]));
   document.getElementById("tags").innerHTML = rows.map(([n, v, of]) => `<div><span class="k" style="font-weight:500">${n}</span><div class="track"><div class="fill" style="width:${100 * v / mx}%"></div></div><span class="num">${v}</span></div>`).join("") ;
 }

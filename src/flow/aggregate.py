@@ -242,10 +242,17 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
     zs = Zones(zones or [], [e for r in runs for tr in r.tracks if max(p[3] for p in tr["path"]) >= FAR_H
                              for e in (tr["appear"], tr["disappear"])])
     # по учтённому треку: [бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки-биты, зона0, зона1,
-    # входы рядом — биты, скорость м/с (если камера откалибрована)]
+    # входы рядом — биты, скорость м/с и размер группы (если камера откалибрована)]
     compact = []
     for r in runs:
         dt = 1.0 / r.fps
+        group = {}  # трек → размер группы, с которой он идёт (эксперимент 011); нужны метры
+        if cal is not None:
+            from flow.groups import find_groups
+
+            walking = [tr for tr in r.tracks if tr.get("mode", "walking") == "walking"
+                       and max(p[3] for p in tr["path"]) >= FAR_H]
+            group = find_groups(walking, cal, fps=r.fps)[1]
         for tr in r.tracks:
             wall = r.wall0 + timedelta(seconds=tr["t_start"])
             bi = int((wall - first_bin).total_seconds() // step)
@@ -270,7 +277,8 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
             compact.append([bi, mi, round(a["x"], 4), round(a["y"], 4), round(d["x"], 4), round(d["y"], 4),
                             round(tr["duration_s"], 1), None if rs is None else round(rs, 2), mask,
                             zs.classify(a), zs.classify(d), zs.doors_passed(tr["path"]),
-                            None if cal is None or mi != 0 else _round(track_speed(tr["path"], cal))])
+                            None if cal is None or mi != 0 else _round(track_speed(tr["path"], cal)),
+                            group.get(tr.get("track_id")) if mi == 0 else None])
             for _, x, y, _h in tr["path"]:
                 cell = min(int(y * gy), gy - 1) * gx + min(int(x * gx), gx - 1)
                 key = f"{mi}:{cell}"
@@ -323,7 +331,7 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
         "bins": bins,
         "tags_order": list(TAGS),
         "modes": list(MODES),
-        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв), входы рядом, скорость м/с
+        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв), входы рядом, скорость м/с, размер группы
         "scene": scene is not None,
         "grid": list(GRID),
         "heat": [[[int(k.split(":")[0]), int(k.split(":")[1]), round(v, 1)] for k, v in h.items()] for h in heat],
