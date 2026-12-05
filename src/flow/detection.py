@@ -46,14 +46,15 @@ VEHICLES = (2, 5, 7)  # car, bus, truck
 
 
 def people_in_vehicles(dets: Detections, inside: float = 0.8, seat: float = 0.1, vehicle_conf: float = 0.3,
-                       max_aspect: float = 1.8) -> np.ndarray:
+                       max_aspect: float = 1.8, below_roof: float = 0.1) -> np.ndarray:
     """Маска «человек сидит в машине» (эксперимент 013): водители и пассажиры видны через стекло, но это не пешеходы.
 
     Рамка человека не меньше чем на `inside` площади внутри рамки машины, автобуса или грузовика, и её низ выше
     низа машины хотя бы на `seat` высоты машины — ступней не видно, и рамка почти квадратная (высота меньше
     `max_aspect` ширин: видны голова и плечи). Рамка большой машины на переднем плане накрывает и улицу за ней —
     стоящий там в полный рост пешеход (рамка в 2,5–3,5 раза выше ширины) не отсеивается. Пешеход перед машиной
-    стоит ниже её низа и тоже не отсеивается.
+    стоит ниже её низа и тоже не отсеивается. Верх рамки ниже крыши машины хотя бы на `below_roof` её высоты:
+    голова водителя — за стеклом, а у пешехода за грузовиком голова и плечи торчат над кабиной, у верхнего края.
     """
     person = dets.cls == PERSON
     vehicle = np.isin(dets.cls, VEHICLES) & (dets.conf >= vehicle_conf)
@@ -66,6 +67,7 @@ def people_in_vehicles(dets: Detections, inside: float = 0.8, seat: float = 0.1,
     area = np.maximum((P[:, 2] - P[:, 0]) * (P[:, 3] - P[:, 1]), 1e-6)
     seated = P[:, None, 3] <= V[None, :, 3] - seat * (V[None, :, 3] - V[None, :, 1])
     seated &= ((P[:, 3] - P[:, 1]) < max_aspect * (P[:, 2] - P[:, 0]))[:, None]
+    seated &= P[:, None, 1] >= V[None, :, 1] + below_roof * (V[None, :, 3] - V[None, :, 1])
     out[np.flatnonzero(person)[((iw * ih / area[:, None] >= inside) & seated).any(1)]] = True
     return out
 

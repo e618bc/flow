@@ -38,3 +38,9 @@ def test_standing_pedestrian_behind_big_van_is_kept():
     van = (0, 500, 900, 1080, 2, 0.9)  # фургон на переднем плане: рамка накрывает и улицу за ним
     d = dets(van, (400, 560, 440, 680, 0, 0.8))  # стоит в полный рост: высота втрое больше ширины
     assert people_in_vehicles(d).tolist() == [False, False]
+
+
+def test_head_above_truck_cab_is_kept():
+    truck = (100, 100, 400, 300, 7, 0.9)
+    d = dets(truck, (120, 100, 160, 150, 0, 0.6))  # голова и плечи у самого верха рамки грузовика — человек за ним
+    assert people_in_vehicles(d).tolist() == [False, False]
