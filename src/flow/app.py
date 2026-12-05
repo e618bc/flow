@@ -63,10 +63,10 @@ def card_data(cam: Camera) -> dict | None:
 def cards_page(data: Path) -> str:
     """Список камер: фото и название; поиск и сортировка — в браузере."""
     items = [d for d in (card_data(c) for c in list_cameras(data)) if d is not None]
-    return shell("Тропа — камеры", CARDS_BODY.replace("__CARDS__", json.dumps(items, ensure_ascii=False)))
+    return shell("Система анализа общественного трафика — камеры", CARDS_BODY.replace("__CARDS__", json.dumps(items, ensure_ascii=False)))
 
 
-CARDS_BODY = """<div class="wrap"><header><h1>Тропа</h1><span class="sub">Пешеходные потоки по камерам города</span></header>
+CARDS_BODY = """<div class="wrap"><header><h1>Система анализа общественного трафика</h1></header>
 <div class="bar"><input id="q" placeholder="Поиск по названию" autocomplete="off">
 <select id="sort"><option value="title">По названию</option><option value="per_hour">Больше пешеходов в час</option>
 <option value="peak_hour">По часу пик</option><option value="bicycle_share">Больше велосипедов</option>
@@ -190,7 +190,7 @@ def serve(data: Path, port: int = 8000, open_browser: bool = True) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
     url = f"http://localhost:{port}"
     cams = [c for c in list_cameras(data) if c.file("stats.json").exists()]
-    print(f"Тропа: {url}  (камер со статистикой: {len(cams)}, папка данных: {data.resolve()})", flush=True)
+    print(f"Система анализа общественного трафика: {url}  (камер со статистикой: {len(cams)}, папка данных: {data.resolve()})", flush=True)
     print("Остановить: Ctrl+C", flush=True)
     if open_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
