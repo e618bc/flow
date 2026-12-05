@@ -32,8 +32,8 @@ class RunConfig:
     uri: str
     out_dir: Path
     fps: float = 5.0
-    weights: str = "weights/yolo11s.pt"
-    imgsz: tuple[int, int] = (384, 640)
+    weights: str = "weights/yolo26s.pt"
+    imgsz: tuple[int, int] = (736, 1280)
     tiles: list[tuple[float, float, float, float]] = field(default_factory=list)
     start_s: float = 0.0
     duration_s: float | None = None

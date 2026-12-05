@@ -8,6 +8,10 @@ from datetime import datetime
 from pathlib import Path
 
 from flow.pipeline import RunConfig, run
+
+# выбрано в экспериментах 001 и 004: YOLO26s на входе 1280 — самый полный по замеру и лучший глазами
+DEFAULT_WEIGHTS = "weights/yolo26s.pt"
+DEFAULT_IMGSZ = "736x1280"
 from flow.tracking import StitchConfig, TrackerConfig
 
 
@@ -19,8 +23,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("uri", help="путь к видео или адрес потока (rtsp://…)")
     p.add_argument("--out", type=Path, required=True, help="папка прогона")
     p.add_argument("--fps", type=float, default=5.0, help="сколько кадров в секунду анализировать")
-    p.add_argument("--weights", default="weights/yolo11s.pt")
-    p.add_argument("--imgsz", default="384x640", help="вход детектора, ВЫСОТАxШИРИНА")
+    p.add_argument("--weights", default=DEFAULT_WEIGHTS, help="веса детектора; скачаются сами, если их нет")
+    p.add_argument("--imgsz", default=DEFAULT_IMGSZ, help="вход детектора, ВЫСОТАxШИРИНА")
     p.add_argument("--start", type=float, default=0.0, help="с какой секунды начать")
     p.add_argument("--duration", type=float, default=None, help="сколько секунд обработать")
     p.add_argument("--start-wall", default=None, help="реальное время нулевой секунды файла, 2026-12-04T12:00:27; --start отсчитывается от него")

@@ -14,6 +14,8 @@
 
 ### Windows (с видеокартой NVIDIA или без)
 
+**Посчитать сутки видео на ноутбуке с видеокартой — пошагово в [docs/laptop.md](docs/laptop.md).** Ниже — коротко.
+
 1. Установить [uv](https://docs.astral.sh/uv/) — он сам поставит Python и всё остальное. В PowerShell:
    ```powershell
    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
