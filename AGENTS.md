@@ -6,7 +6,7 @@
 2. [docs/plan.md](docs/plan.md) — текущий план, этапы, открытые вопросы.
 3. [docs/research/city_data_needs.md](docs/research/city_data_needs.md) — какие данные нужны городу и что из этого реально достать из видео.
 4. [docs/data.md](docs/data.md) — какие видео используем и как их скачать.
-5. [docs/pitch.md](docs/pitch.md) — кому продаём, как данные получают сейчас, что даём мы, ответы жюри.
+5. [docs/pitch.md](docs/pitch.md) — кому продаём, как данные получают сейчас, что даём мы, ответы жюри; [docs/speech.md](docs/speech.md) — тезисы речи для экспертов.
 6. [docs/background/kvv2_context.md](docs/background/kvv2_context.md) — факты о «Безопасном городе» Калининграда, камерах, серверах, критериях хакатона, наши замеры скорости (из предыдущего проекта команды).
 
 ## Задача
