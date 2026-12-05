@@ -89,7 +89,8 @@ def main(argv: list[str] | None = None) -> None:
     rn.add_argument("--out", type=Path, required=True)
     rn.add_argument("--start", type=float, default=0.0, help="секунды от начала прогона")
     rn.add_argument("--duration", type=float, default=60.0)
-    rn.add_argument("--camera", type=Path, default=None, help="папка камеры — нарисовать зоны")
+    rn.add_argument("--camera", type=Path, default=None, help="папка камеры (data/cameras/ИМЯ) — нарисовать зоны, найденные по её статистике")
+    rn.add_argument("--drawn-zones", action="store_true", help="зоны, нарисованные в camera.json")
     rn.add_argument("--width", type=int, default=1280)
     ca = sub.add_parser("calibrate", help="автокалибровка камеры по росту и скорости пешеходов: метры и м/с без разметки")
     ca.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов камеры или папка камеры целиком")
@@ -150,7 +151,9 @@ def main(argv: list[str] | None = None) -> None:
         from flow.render import render_run
 
         zones = None
-        if args.camera:
+        if args.camera and not args.drawn_zones and (args.camera / "stats.json").exists():
+            zones = json.loads((args.camera / "stats.json").read_text(encoding="utf-8")).get("zones")
+        elif args.camera:
             zones = json.loads((args.camera / "camera.json").read_text(encoding="utf-8")).get("zones")
         print(render_run(args.run, args.out, args.start, args.duration, zones, args.width))
         return

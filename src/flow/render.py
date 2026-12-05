@@ -162,16 +162,23 @@ class OverlayWriter:
 
 
 def draw_zones(img: np.ndarray, zones: list[dict]) -> None:
-    """Зоны камеры (входы, двери, края) — тонкий контур и буква."""
+    """Зоны камеры — буква; у нарисованных зон ещё лёгкая заливка многоугольника,
+    у найденных автоматически (только центр x, y) — одна буква в центре."""
     H, W = img.shape[:2]
-    layer = img.copy()
+    drawn = [z for z in zones if z.get("polygon")]
+    if drawn:
+        layer = img.copy()
+        for z in drawn:
+            pts = (np.array(z["polygon"]) * [W, H]).astype(np.int32)
+            cv2.fillPoly(layer, [pts], (250, 250, 250))
+        cv2.addWeighted(layer, 0.12, img, 0.88, 0, dst=img)  # зоны — лёгкая заливка, не путать с рамками людей
     for z in zones:
-        pts = (np.array(z["polygon"]) * [W, H]).astype(np.int32)
-        cv2.fillPoly(layer, [pts], (250, 250, 250))
-    cv2.addWeighted(layer, 0.12, img, 0.88, 0, dst=img)  # зоны — лёгкая заливка, не путать с рамками людей
-    for z in zones:
-        pts = (np.array(z["polygon"]) * [W, H]).astype(np.int32)
-        x, y = pts.mean(0).astype(int)
+        if z.get("polygon"):
+            x, y = (np.array(z["polygon"]) * [W, H]).mean(0).astype(int)
+        elif z.get("x") is not None:
+            x, y = int(z["x"] * W), int(z["y"] * H)
+        else:
+            continue
         cv2.rectangle(img, (x - 16, y - 18), (x + 16, y + 14), (250, 250, 250), -1)
         cv2.putText(img, z["id"], (x - 10, y + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (11, 9, 9), 2, cv2.LINE_AA)
 
