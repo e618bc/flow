@@ -75,6 +75,11 @@ def plan(camera: dict, data: Path, out: Path, hours: set[int], sample_min: float
     return chunks
 
 
+# порядок «вразброс»: сначала часы, равномерно покрывающие день, потом остальные — если прогон прервать,
+# готовые часы всё равно дают профиль суток
+SPREAD = [12, 18, 8, 15, 21, 10, 17, 7, 13, 19, 23, 9, 14, 16, 20, 11, 22, 6, 0, 2, 4, 1, 3, 5]
+
+
 def chunk_key(c: Chunk) -> dict:
     return {"video": c.video.name, "start_s": c.start_s, "duration_s": c.duration_s}
 
@@ -129,6 +134,8 @@ def main(default_camera: str | None = None, default_out: str | None = None) -> N
     ap.add_argument("--sample-minutes", type=float, default=0, help="считать только первые N минут каждого часа")
     ap.add_argument("--workers", type=int, default=None, help="сколько часов считать одновременно")
     ap.add_argument("--no-download", action="store_true", help="не качать видео")
+    ap.add_argument("--order", choices=("time", "spread"), default="time",
+                    help="порядок часов: по времени или вразброс по суткам (полезно, если прогон могут прервать)")
     ap.add_argument("flow_args", nargs="*", help="доп. параметры для flow run (после --), например -- --fps 5")
     args = ap.parse_args()
 
@@ -140,6 +147,8 @@ def main(default_camera: str | None = None, default_out: str | None = None) -> N
     print(f"Устройство: {'видеокарта NVIDIA (CUDA)' if gpu else 'процессор'}; одновременно часов: {workers}", flush=True)
 
     chunks = plan(camera, args.data, out, parse_hours(args.hours), args.sample_minutes, not args.no_download)
+    if args.order == "spread":
+        chunks.sort(key=lambda c: SPREAD.index(c.wall.hour))
     todo = [c for c in chunks if not is_done(c)]
     print(f"Часов всего: {len(chunks)}, уже готово: {len(chunks) - len(todo)}, осталось: {len(todo)}", flush=True)
 
