@@ -21,3 +21,4 @@ runs/
 
 # Рабочие копии параллельных агентов
 .claude/worktrees/
+mobileclip*.ts

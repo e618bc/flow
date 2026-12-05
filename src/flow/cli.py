@@ -47,6 +47,10 @@ def main(argv: list[str] | None = None) -> None:
     rp.add_argument("--camera", type=Path, default=None, help="папка камеры в configs/cameras (название, карта сцены)")
     rp.add_argument("--out", type=Path, default=None, help="куда записать; по умолчанию report.html рядом с прогонами")
 
+    cl = sub.add_parser("classify", help="второй этап по трекам: коляски, кресла-коляски, самокаты (YOLOE на вырезках)")
+    cl.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов или папка камеры целиком")
+    cl.add_argument("--review", type=Path, default=None, help="собрать страницу проверки человеком сюда (без пересчёта)")
+
     args = parser.parse_args(argv)
     for key in ("run_dirs",):  # папка камеры вместо списка часов: берём все прогоны внутри (на Windows * не раскрывается)
         if hasattr(args, key):
@@ -59,6 +63,17 @@ def main(argv: list[str] | None = None) -> None:
 
         out = args.out or args.run_dirs[0].parent / "report.html" if len(args.run_dirs) > 1 else args.out or args.run_dirs[0] / "report.html"
         print(build_report(args.run_dirs, out, args.camera))
+    if args.command == "classify":
+        from flow.classify import classify_run, load_model, review_page
+
+        if args.review:
+            print(review_page(args.run_dirs, args.review))
+        else:
+            model = load_model()
+            for d in args.run_dirs:
+                if (d / "classify.jsonl").exists():
+                    continue  # уже посчитан: прогоны можно добавлять и запускать снова
+                print(json.dumps(classify_run(d, model), ensure_ascii=False), flush=True)
     if args.command == "retrack":
         from flow.replay import retrack_run
 
