@@ -2,83 +2,57 @@
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Flow</title>
 <style>
-@font-face{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,__FONT_LATIN__) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2212}
-@font-face{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,__FONT_CYRILLIC__) format("woff2");unicode-range:U+0400-045F}
-:root{--bg:#fafafa;--p1:#f4f4f5;--p2:#e4e4e7;--p3:#d4d4d8;--fg:#09090b;--mut:#52525b;--dim:#a1a1aa;--acc:#2563eb;--accfg:#fafafa}
-body.dark{--bg:#09090b;--p1:#18181b;--p2:#27272a;--p3:#3f3f46;--fg:#fafafa;--mut:#a1a1aa;--dim:#71717a;--acc:#3b82f6}
+@font-face{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,__FONT_LATIN__) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2212}
+@font-face{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,__FONT_CYRILLIC__) format("woff2");unicode-range:U+0400-045F}
+:root{--page:#f4f4f5;--card:#ffffff;--p1:#f4f4f5;--p2:#e4e4e7;--p3:#d4d4d8;--fg:#09090b;--mut:#52525b;--dim:#a1a1aa;--acc:#2563eb;--sel:#09090b;--r:3px}
 *{box-sizing:border-box;margin:0;padding:0;border:0;border-radius:0}
-body{background:var(--bg);color:var(--fg);font-family:Manrope,system-ui,sans-serif;font-size:13.5px;line-height:1.4}
+body{background:var(--page);color:var(--fg);font-family:Inter,system-ui,sans-serif;font-size:13.5px;line-height:1.4;font-feature-settings:"tnum" 0}
 a{color:inherit;text-decoration:none}
-button{font:inherit;color:inherit;background:var(--p2);padding:5px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-button:hover{background:var(--p3)}button.on{background:var(--sel);color:var(--bg)}
+button{font:inherit;color:inherit;background:var(--p2);padding:5px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;border-radius:var(--r)}
+button:hover{background:var(--p3)}button.on{background:var(--sel);color:#fff}
 svg.i{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .wrap{max-width:1600px;margin:0 auto;padding:14px 20px 24px}
 header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .back{color:var(--mut);display:inline-flex;align-items:center;gap:4px}.back:hover{color:var(--fg)}
-h1{font-size:18px;font-weight:800}.sub{color:var(--mut)}
-.right{margin-left:auto;display:flex;gap:2px;align-items:center}
-.strip{background:var(--p1);margin-top:10px;padding:8px 10px}
-.stripHead{display:flex;gap:2px;align-items:center;margin-bottom:6px}#stripTitle{font-weight:700;margin-right:auto}
+h1{font-size:18px;font-weight:700}.sub{color:var(--mut)}
+.card{background:var(--card);box-shadow:0 0 0 1px var(--p2);border-radius:var(--r)}
+.strip{margin-top:10px;padding:8px 10px}
+.stripHead{display:flex;gap:2px;align-items:center;margin-bottom:6px}#stripTitle{font-weight:600;margin-right:auto}
 .cols{display:flex;gap:2px;height:96px;align-items:stretch}
-.col{flex:1;position:relative;cursor:pointer}.col:hover{background:var(--p2)}
+.col{flex:1;position:relative;cursor:pointer}.col:hover{background:var(--p1)}
 .col i{position:absolute;left:0;right:0}.col.out i{opacity:.25}.col.anchor{background:var(--p2)}
 .col.empty{box-shadow:inset 0 -2px 0 var(--p3)}
 .selbar{display:flex;gap:2px;height:4px;margin-top:3px}.selbar span{flex:1}.selbar span.on{background:var(--sel)}
 .labels{display:flex;gap:2px;margin-top:3px}.labels span{flex:1;color:var(--dim);font-size:10.5px;white-space:nowrap;overflow:hidden}
-.main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:2px;margin-top:2px}
-.panel{background:var(--p1);padding:10px}
-.tabs{display:flex;gap:2px;flex-wrap:wrap;margin-bottom:8px}
-.photo{position:relative;background:var(--p2)}.photo img{width:100%;display:block}.photo canvas{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:10px;margin-top:10px}
+.panel{padding:10px}
+.tabs{display:inline-flex;flex-wrap:wrap;margin-bottom:8px;box-shadow:inset 0 0 0 1px var(--p3);border-radius:var(--r)}
+.tabs button{background:transparent}.tabs button.on{background:var(--fg);color:#fff}
+.photo{position:relative;background:var(--p2);overflow:hidden;border-radius:var(--r)}.photo img{width:100%;display:block}
+.photo canvas{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
 .legend{display:flex;flex-wrap:wrap;gap:2px;margin-top:8px}
-.chip{background:var(--bg);padding:4px 8px;cursor:pointer;display:flex;gap:6px;align-items:center;font-size:12.5px}
+.chip{background:var(--p1);padding:4px 8px;cursor:pointer;display:flex;gap:6px;align-items:center;font-size:12.5px;border-radius:var(--r)}
 .chip b{font-weight:700}.chip .sw{width:10px;height:10px;flex:none}.chip.off{opacity:.45}.chip.sel{background:var(--p3)}
 .note{color:var(--mut);font-size:12px;margin-top:6px}
-h3{font-size:13px;font-weight:800;margin:12px 0 6px}
-.people{display:flex;flex-direction:column;gap:1px}
-.prow{display:grid;grid-template-columns:18px 1fr auto 56px;gap:8px;align-items:center;padding:5px 6px;background:var(--bg)}
+.people{display:flex;flex-direction:column}
+.prow{display:grid;grid-template-columns:18px 1fr auto 56px;gap:8px;align-items:center;padding:5px 6px;box-shadow:inset 0 -1px 0 var(--p1)}
 .prow .v{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}.prow .s{color:var(--mut);text-align:right;font-size:12px}
-.prow.head{background:transparent;color:var(--mut);font-size:12px;padding:8px 6px 3px}
+.prow.head{box-shadow:none;color:var(--mut);font-size:12px;padding:10px 6px 3px}
 .prow svg.i{color:var(--mut)}
 table.m{border-collapse:collapse;width:100%;font-size:12px}table.m td,table.m th{padding:5px 6px;text-align:right;font-weight:400}
-table.m th{color:var(--mut)}table.m th:first-child{text-align:left}table.m td{cursor:pointer}
-.foot{margin-top:2px;background:var(--p1);padding:8px 10px;color:var(--mut);font-size:12px}
-.foot summary{cursor:pointer}.foot p{margin-top:6px;max-width:1100px}
-svg text{fill:var(--mut);font-family:inherit;font-size:11px}
-:root{--r:0px;--card:#ffffff;--sel:var(--fg)}body.dark{--card:#111113}
-.panel,.strip,.foot,button,.chip,.prow,.photo,.lab,.lab textarea{border-radius:var(--r)}.photo{overflow:hidden}
-body.font-system{font-family:system-ui,"Segoe UI",Roboto,sans-serif}
-body.font-mono .prow .v,body.font-mono .prow .s,body.font-mono table.m td,body.font-mono svg text,body.font-mono .chip b{font-family:ui-monospace,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;font-size:.95em}
-body.size-s{font-size:12.5px}body.size-s .prow{padding:3px 6px}body.size-l{font-size:15px}body.size-l .prow{padding:7px 8px}
-body.sep-lines .panel,body.sep-lines .strip,body.sep-lines .foot{background:var(--bg);box-shadow:inset 0 0 0 1px var(--p2)}
-body.sep-lines .prow{background:transparent;box-shadow:inset 0 -1px 0 var(--p2)}body.sep-lines .chip{background:transparent;box-shadow:inset 0 0 0 1px var(--p2)}
-body.sep-cards{background:var(--p1)}body.sep-cards .panel,body.sep-cards .strip,body.sep-cards .foot{background:var(--card);box-shadow:0 0 0 1px var(--p2)}
-body.sep-cards .main{gap:10px;margin-top:10px}body.sep-cards .foot{margin-top:10px}body.sep-cards .prow{background:transparent;box-shadow:inset 0 -1px 0 var(--p1)}
-body.tabs-line .tabs{gap:14px;box-shadow:inset 0 -1px 0 var(--p2)}body.tabs-line .tabs button{background:transparent;padding:6px 0;color:var(--mut)}
-body.tabs-line .tabs button.on{color:var(--fg);box-shadow:inset 0 -2px 0 var(--acc)}
-body.tabs-seg .tabs{gap:0;display:inline-flex;box-shadow:inset 0 0 0 1px var(--p3)}body.tabs-seg .tabs button{background:transparent}
-body.tabs-seg .tabs button.on{background:var(--fg);color:var(--bg)}
-body.head-caps .prow.head,body.head-caps h3{text-transform:uppercase;letter-spacing:.07em;font-size:10.5px;font-weight:700;color:var(--mut)}
-body.head-bold .prow.head,body.head-bold h3{font-size:13px;font-weight:800;color:var(--fg)}
-body.num-regular .prow .v,body.num-regular .chip b{font-weight:500}
-body.photo-gray .photo img{filter:grayscale(1) contrast(.9)}
-.lab{display:none;margin-top:10px;background:var(--p1);padding:8px 10px;box-shadow:inset 0 0 0 1px var(--acc)}
-body.lab-on .lab{display:block}.lab .rows{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 18px}
-.lab .row{display:flex;align-items:center;gap:6px}.lab .row>span{width:130px;color:var(--mut);font-size:12px;flex:none}
-.lab .row button{padding:3px 7px;font-size:12px}.lab .bottom{display:flex;gap:6px;margin-top:8px}
-.lab textarea{flex:1;font:inherit;font-size:12px;background:var(--bg);color:var(--fg);padding:4px 6px;height:30px;resize:vertical}
+table.m th{color:var(--mut)}table.m th:first-child{text-align:left}table.m td{cursor:pointer;font-variant-numeric:tabular-nums}
+.sub[title]{cursor:help;text-decoration:underline dotted var(--dim);text-underline-offset:3px}
 </style></head><body>
 <div class="wrap">
 <header><a class="back" href="/" id="back"></a><h1 id="title"></h1><span class="sub" id="period"></span>
-<div class="right"><button id="theme" title="Тема"></button></div></header>
-<div class="lab" id="lab"><div class="rows" id="labRows"></div><div class="bottom"><textarea id="labNote" placeholder="Что ещё поменять в стиле (необязательно)"></textarea><button id="labCopy">Скопировать выбор</button></div></div>
-<div class="strip"><div class="stripHead"><span id="stripTitle"></span><button id="reset"></button></div>
+<span class="sub" id="observed"></span></header>
+<div class="strip card"><div class="stripHead"><span id="stripTitle"></span><button id="reset"></button></div>
 <div class="cols" id="cols"></div><div class="selbar" id="selbar"></div><div class="labels" id="labels"></div></div>
 <div class="main">
- <div class="panel"><div class="tabs" id="tabs"></div><div id="view"></div><div class="legend" id="legend"></div><div class="note" id="layerNote"></div>
+ <div class="panel card"><div class="tabs" id="tabs"></div><div id="view"></div><div class="legend" id="legend"></div><div class="note" id="layerNote"></div>
 </div>
- <div class="panel"><div class="people" id="people"></div></div>
+ <div class="panel card"><div class="people" id="people"></div></div>
 </div>
-<details class="foot" id="foot"></details>
 </div>
 <script>
 const D = __DATA__, BG = "__BG__", ICONS = __ICONS__;
@@ -86,46 +60,7 @@ const MODES = D.modes, TAGS = D.tags_order, Z = D.zones, NZ = Z.length;
 const PALETTES = { bright: ["#2563eb", "#ea580c", "#16a34a", "#c026d3", "#0891b2", "#ca8a04", "#dc2626", "#7c3aed"],
   muted: ["#4e79a7", "#f28e2b", "#59a14f", "#b07aa1", "#76b7b2", "#edc948", "#e15759", "#9c755f"],
   calm: ["#1d4ed8", "#0f766e", "#b45309", "#6d28d9", "#be123c", "#4d7c0f", "#0369a1", "#a16207"] };
-// лаборатория стиля: страница?lab — варианты по элементам; выбор копируется в чат
-const LAB = [
-  ["font", "Шрифт", [["manrope", "Manrope"], ["system", "Системный"], ["mono", "Цифры моноширинные"]]],
-  ["size", "Плотность", [["s", "Компактно"], ["m", "Обычно"], ["l", "Крупно"]]],
-  ["radius", "Скругления", [["0", "Нет"], ["3", "3 px"], ["6", "6 px"]]],
-  ["sep", "Блоки", [["bg", "Фоном"], ["lines", "Линиями"], ["cards", "Белые на сером"]]],
-  ["accent", "Акцент", [["#2563eb", "Синий"], ["#1e3a8a", "Тёмно-синий"], ["#0f766e", "Бирюзовый"], ["#3f3f46", "Графит"]]],
-  ["tabs", "Вкладки", [["fill", "Заливка"], ["line", "Подчёркивание"], ["seg", "Сегменты"]]],
-  ["head", "Заголовки", [["plain", "Обычные"], ["caps", "Капслок"], ["bold", "Жирные"]]],
-  ["nums", "Числа", [["bold", "Жирные"], ["regular", "Обычные"]]],
-  ["sel", "Выделение", [["fg", "Тёмное"], ["acc", "Цвет акцента"], ["deep", "Насыщенный синий"]]],
-  ["palette", "Цвета маршрутов", [["bright", "Яркие"], ["muted", "Приглушённые"], ["calm", "Спокойные"]]],
-  ["lines", "Линии на фото", [["thick", "Толстые"], ["thin", "Тонкие"]]],
-  ["photo", "Фото", [["color", "Цветное"], ["light", "Высветлено"], ["gray", "Чёрно-белое"]]],
-];
-const LAB_ON = new URLSearchParams(location.search).has("lab");
-const STYLE = Object.assign(Object.fromEntries(LAB.map(([k, , o]) => [k, o[k === "size" ? 1 : 0][0]])), { photo: "light" },
-  LAB_ON ? JSON.parse(localStorage.getItem("flow_style_lab") || "{}") : {});
-let COLORS = PALETTES[STYLE.palette];
-function applyStyle() {
-  const b = document.body;
-  b.className = b.className.split(" ").filter(c => c === "dark").join(" ");
-  if (LAB_ON) b.classList.add("lab-on");
-  b.classList.add("font-" + STYLE.font, "size-" + STYLE.size, "sep-" + STYLE.sep, "tabs-" + STYLE.tabs, "head-" + STYLE.head, "num-" + STYLE.nums, "photo-" + STYLE.photo);
-  b.style.setProperty("--r", STYLE.radius + "px"); b.style.setProperty("--acc", STYLE.accent);
-  b.style.setProperty("--sel", { fg: "var(--fg)", acc: STYLE.accent, deep: "#1e3a8a" }[STYLE.sel] || "var(--fg)");
-  COLORS = PALETTES[STYLE.palette];
-}
-function lab() {
-  if (!LAB_ON) return;
-  const rows = document.getElementById("labRows"); rows.innerHTML = "";
-  LAB.forEach(([k, name, opts]) => { const r = document.createElement("div"); r.className = "row"; r.innerHTML = `<span>${name}</span>`;
-    opts.forEach(([v, label]) => { const b = document.createElement("button"); b.textContent = label; b.className = STYLE[k] === v ? "on" : "";
-      b.onclick = () => { STYLE[k] = v; localStorage.setItem("flow_style_lab", JSON.stringify(STYLE)); applyStyle(); lab(); update(); }; r.append(b); });
-    rows.append(r); });
-  const note = document.getElementById("labNote"); note.value = localStorage.getItem("flow_style_note") || "";
-  note.oninput = () => localStorage.setItem("flow_style_note", note.value);
-  document.getElementById("labCopy").onclick = e => { navigator.clipboard.writeText(JSON.stringify({ check: "style", ...STYLE, dark: document.body.classList.contains("dark"), note: note.value }));
-    e.target.textContent = "Скопировано"; setTimeout(() => e.target.textContent = "Скопировать выбор", 1500); };
-}
+const COLORS = PALETTES.bright;
 const icon = n => `<svg class="i" viewBox="0 0 24 24">${ICONS[n] || ""}</svg>`;
 const fmt = n => Math.round(n).toLocaleString("ru-RU");
 const pct = x => (x * 100 < 1 && x > 0 ? (x * 100).toFixed(1) : Math.round(x * 100)).toString().replace(".", ",") + "%";
@@ -180,8 +115,6 @@ function header() {
   const t0 = new Date(D.period.start), months = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
   document.getElementById("period").textContent = D.has_wall_time ? `${t0.getDate()} ${months[t0.getMonth()]} ${t0.getFullYear()}` : "время записи не указано";
   if (!location.protocol.startsWith("http")) document.getElementById("back").style.display = "none"; // страница одним файлом
-  const th = document.getElementById("theme"), setTheme = d => { document.body.classList.toggle("dark", d); th.textContent = d ? "Светлая" : "Тёмная"; localStorage.setItem("flow_dark", d ? "1" : ""); };
-  setTheme(!!localStorage.getItem("flow_dark")); th.onclick = () => { setTheme(!document.body.classList.contains("dark")); update(); };
   const r = document.getElementById("reset"); r.innerHTML = icon("rotate-ccw") + "Всё время"; r.onclick = () => { S.a = 0; S.b = NB - 1; S.anchor = null; update(); };
 }
 
@@ -241,8 +174,7 @@ function paint() {
   if (!cv) return;
   const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1; cv.width = r.width * dpr; cv.height = r.height * dpr;
   const g = cv.getContext("2d"); g.scale(dpr, dpr); const w = r.width, h = r.height; hits = [];
-  const veil = STYLE.photo === "color" ? 0.12 : 0.4;
-  g.fillStyle = document.body.classList.contains("dark") ? `rgba(0,0,0,${veil + 0.1})` : `rgba(255,255,255,${veil})`; g.fillRect(0, 0, w, h);
+  g.fillStyle = "rgba(255,255,255,0.4)"; g.fillRect(0, 0, w, h); // фото высветлено, данные поверх читаются лучше
   ({ routes: drawRoutes, paths: drawPaths, stops: drawStops, doors: drawDoors, access: drawAccess })[S.layer]?.(g, w, h);
 }
 function label(g, x, y, text, bg = "rgba(9,9,11,0.82)", fg = "#fafafa") {
@@ -258,7 +190,7 @@ function drawRoutes(g, w, h) {
     used.add(a); used.add(b);
     const x1 = A.x * w, y1 = A.y * h, x2 = B.x * w, y2 = B.y * h, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
     const cx = (x1 + x2) / 2 - dy / L * L * 0.15, cy = (y1 + y2) / 2 + dx / L * L * 0.15;
-    const lw = STYLE.lines === "thin" ? 1.5 + 4.5 * n / top : 2 + 10 * n / top, head = 9 + lw, ang = Math.atan2(y2 - cy, x2 - cx), ex = x2 - Math.cos(ang) * head, ey = y2 - Math.sin(ang) * head;
+    const lw = 2 + 10 * n / top, head = 9 + lw, ang = Math.atan2(y2 - cy, x2 - cx), ex = x2 - Math.cos(ang) * head, ey = y2 - Math.sin(ang) * head;
     const dim = S.routes.size && !S.routes.has(k);
     g.globalAlpha = dim ? 0.18 : 0.92; g.strokeStyle = g.fillStyle = COLOR[k]; g.lineWidth = lw;
     g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(cx, cy, ex, ey); g.stroke();
@@ -377,14 +309,18 @@ function people() {
   document.getElementById("people").innerHTML = h;
 }
 
-function foot() {
+function observed() {
   const q = D.camera.count_check, hrs = D.period.observed_s / 3600, hh = Math.floor(hrs), mm = Math.round((hrs - hh) * 60);
-  const line = `Наблюдали ${hh ? hh + " ч " : ""}${mm} мин (${D.period.runs} отрезков). ` + (q ? `Сверено с ручным подсчётом на этой камере: точность ${pct(q.precision)}, полнота ${pct(q.recall)}.` : "Ручной проверки на этой камере не было; на камерах показа точность 97–100%, полнота 80–88%.") + " Числа — «не меньше, чем показано».";
-  document.getElementById("foot").innerHTML = `<summary>${line}</summary><p>Детектор ${D.method.detector} (${D.method.device === "cpu" ? "процессор" : D.method.device}), ${D.method.fps} кадров в секунду. Сшито обрывов треков: ${fmt(D.method.stitched)}. Чаще всего теряем людей, которые идут плотной компанией, и мелких людей вдали; люди внутри машин не считаются. Скорость и плотность на квадратный метр — по автокалибровке камеры по росту прохожих${D.calibration ? ` (камера на высоте ${dec(D.calibration.calibration.C, 1)} м, наклон ${Math.round(D.calibration.calibration.theta_deg)}°)` : ""}. Зоны ${D.zones_drawn ? "настроены вручную" : "найдены автоматически по местам, где люди появляются и исчезают"}. Лица не распознаются, наружу уходят только числа.</p>`;
+  const el = document.getElementById("observed");
+  el.textContent = `наблюдали ${hh ? hh + " ч " : ""}${mm} мин, ${D.period.runs} отрезков`;
+  el.title = [q ? `Сверено с ручным подсчётом: точность ${pct(q.precision)}, полнота ${pct(q.recall)}. Числа — «не меньше, чем показано».` : "Ручного подсчёта на этой камере не было.",
+    `Детектор ${D.method.detector}, ${D.method.fps} кадров в секунду. Сшито обрывов треков: ${fmt(D.method.stitched)}.`,
+    D.calibration ? `Метры — автокалибровка по росту прохожих: камера на высоте ${dec(D.calibration.calibration.C, 1)} м, наклон ${Math.round(D.calibration.calibration.theta_deg)}°.` : "",
+    "Зоны найдены автоматически по местам, где люди появляются и исчезают. Лица не распознаются, наружу уходят только числа."].filter(Boolean).join("\n");
 }
 
 function update() { computeRoutes(); writeHash(); strip(); tabs(); view(); legend(); people(); }
-applyStyle(); readHash(); header(); foot(); lab(); update();
+readHash(); header(); observed(); update();
 addEventListener("resize", () => paint());
 document.fonts.ready.then(() => paint());
 </script></body></html>

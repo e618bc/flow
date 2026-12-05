@@ -1,4 +1,4 @@
-"""Страница камеры для сотрудника службы: агрегаты по прогонам камеры, фон без людей, шрифт Manrope.
+"""Страница камеры для сотрудника службы: агрегаты по прогонам камеры, фон без людей, шрифт Inter.
 
 Внутри — только агрегаты (числа по времени и месту, обезличенные пути). Фильтры по времени и виду движения
 пересчитываются в браузере. `compute` считает агрегаты (stats.json), `page` собирает страницу,
@@ -89,10 +89,10 @@ def ensure_background(run_dirs: list[Path], camera_dir: Path) -> Path | None:
 
 
 def page(stats: dict, camera_dir: Path | None = None) -> str:
-    """Страница камеры (assets/camera.html) + агрегаты + фон + шрифт + иконки. Работает без сервера и без интернета."""
+    """Страница камеры (assets/camera.html) + агрегаты + фон + шрифт Inter + иконки. Работает без сервера и без интернета."""
     bg_path = camera_dir / "background.jpg" if camera_dir is not None else None
     bg_b64 = _b64(bg_path.read_bytes()) if bg_path is not None and bg_path.exists() else ""
-    fonts = {k: _b64((ASSETS / f"manrope-{k}.woff2").read_bytes()) for k in ("latin", "cyrillic")}
+    fonts = {k: _b64((ASSETS / f"inter-{k}.woff2").read_bytes()) for k in ("latin", "cyrillic")}
     return ((ASSETS / "camera.html").read_text(encoding="utf-8")
             .replace("__ICONS__", (ASSETS / "icons.json").read_text(encoding="utf-8"))
             .replace("__FONT_LATIN__", fonts["latin"]).replace("__FONT_CYRILLIC__", fonts["cyrillic"])

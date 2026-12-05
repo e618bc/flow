@@ -66,8 +66,7 @@ def cards_page(data: Path) -> str:
     return shell("Flow — камеры", CARDS_BODY.replace("__CARDS__", json.dumps(items, ensure_ascii=False)))
 
 
-CARDS_BODY = """<div class="wrap"><header><h1>Flow</h1><span class="sub">Пешеходные потоки по камерам города</span>
-<div class="right"><button id="theme"></button></div></header>
+CARDS_BODY = """<div class="wrap"><header><h1>Flow</h1><span class="sub">Пешеходные потоки по камерам города</span></header>
 <div class="bar"><input id="q" placeholder="Поиск по названию" autocomplete="off">
 <select id="sort"><option value="title">По названию</option><option value="per_hour">Больше пешеходов в час</option>
 <option value="peak_hour">По часу пик</option><option value="bicycle_share">Больше велосипедов</option>
@@ -91,31 +90,29 @@ function render() {
   localStorage.setItem("flow_sort", k);
 }
 sort.value = localStorage.getItem("flow_sort") || "title"; q.oninput = sort.onchange = render; render();
-const th = document.getElementById("theme"), setTheme = d => { document.body.classList.toggle("dark", d); th.textContent = d ? "Светлая" : "Тёмная"; localStorage.setItem("flow_dark", d ? "1" : ""); };
-setTheme(!!localStorage.getItem("flow_dark")); th.onclick = () => setTheme(!document.body.classList.contains("dark"));
 </script>"""
 
 
 def shell(title: str, body: str) -> str:
-    fonts = {k: base64.b64encode((ASSETS / f"manrope-{k}.woff2").read_bytes()).decode() for k in ("latin", "cyrillic")}
+    fonts = {k: base64.b64encode((ASSETS / f"inter-{k}.woff2").read_bytes()).decode() for k in ("latin", "cyrillic")}
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title><style>
-@font-face{{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,{fonts["latin"]}) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}}
-@font-face{{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,{fonts["cyrillic"]}) format("woff2");unicode-range:U+0400-045F}}
-:root{{--bg:#fafafa;--p1:#f4f4f5;--p2:#e4e4e7;--p3:#d4d4d8;--fg:#09090b;--mut:#52525b;--acc:#2563eb}}
-body.dark{{--bg:#09090b;--p1:#18181b;--p2:#27272a;--p3:#3f3f46;--fg:#fafafa;--mut:#a1a1aa;--acc:#3b82f6}}
+@font-face{{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,{fonts["latin"]}) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}}
+@font-face{{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,{fonts["cyrillic"]}) format("woff2");unicode-range:U+0400-045F}}
+:root{{--page:#f4f4f5;--card:#fff;--p1:#f4f4f5;--p2:#e4e4e7;--p3:#d4d4d8;--fg:#09090b;--mut:#52525b;--r:3px}}
 *{{box-sizing:border-box;margin:0;padding:0;border:0;border-radius:0}}
-body{{background:var(--bg);color:var(--fg);font-family:Manrope,system-ui,sans-serif;font-size:13.5px}}
+body{{background:var(--page);color:var(--fg);font-family:Inter,system-ui,sans-serif;font-size:13.5px}}
 .wrap{{max-width:1600px;margin:0 auto;padding:14px 20px 24px}}
-header{{display:flex;align-items:center;gap:14px}}h1{{font-size:18px;font-weight:800}}.sub{{color:var(--mut)}}
-.right{{margin-left:auto}}button,input,select{{font:inherit;color:inherit;background:var(--p2);padding:6px 10px}}
-button{{cursor:pointer}}button:hover{{background:var(--p3)}}
-.bar{{display:flex;gap:2px;margin:12px 0 2px}}input{{flex:1;max-width:420px;background:var(--p1);outline:none}}input:focus{{background:var(--p2)}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:2px}}
-.card{{background:var(--p1);color:inherit;text-decoration:none;display:block}}.card:hover{{background:var(--p2)}}
+header{{display:flex;align-items:center;gap:14px}}h1{{font-size:18px;font-weight:700}}.sub{{color:var(--mut)}}
+input,select{{font:inherit;color:inherit;background:var(--card);padding:6px 10px;box-shadow:0 0 0 1px var(--p2);border-radius:var(--r);outline:none}}
+input:focus,select:focus{{box-shadow:0 0 0 1px var(--p3)}}
+.bar{{display:flex;gap:8px;margin:12px 0 10px}}input{{flex:1;max-width:420px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}}
+.card{{background:var(--card);box-shadow:0 0 0 1px var(--p2);border-radius:var(--r);overflow:hidden;color:inherit;text-decoration:none;display:block}}
+.card:hover{{box-shadow:0 0 0 1px var(--p3)}}
 .card img,.noimg{{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:var(--p2)}}
-.body{{padding:8px 10px 10px}}h2{{font-size:14px;font-weight:700}}.val{{color:var(--mut);font-size:12px;margin-top:2px}}
-.empty{{background:var(--p1);padding:20px;color:var(--mut)}}code{{background:var(--p2);padding:1px 5px}}
+.body{{padding:8px 10px 10px}}h2{{font-size:14px;font-weight:600}}.val{{color:var(--mut);font-size:12px;margin-top:2px}}
+.empty{{background:var(--card);padding:20px;color:var(--mut)}}code{{background:var(--p1);padding:1px 5px}}
 </style></head><body>{body}</body></html>"""
 
 
