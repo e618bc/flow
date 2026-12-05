@@ -1,0 +1,28 @@
+{
+ "calibration": {
+  "aspect": 1.7777777777777777,
+  "F": 2.2312018665129734,
+  "theta": 0.2879793265790644,
+  "C": 9.106133636900037,
+  "person_m": 1.7,
+  "theta_deg": 16.5,
+  "horizon_y": -0.161
+ },
+ "check": {
+  "height_fit_median_rel_error": 0.043,
+  "segments": 4182,
+  "lateral_vs_depth_log_gap": -0.005,
+  "at_grid_edge": false,
+  "walk_speed_median": 1.19,
+  "walk_speed_p15": 1.01,
+  "camera": {
+   "height_m": 9.1,
+   "tilt_deg": 16.5,
+   "focal_frame_heights": 2.23
+  }
+ },
+ "runs": [
+  "m20"
+ ],
+ "tracks": 604
+}

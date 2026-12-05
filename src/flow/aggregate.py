@@ -198,14 +198,24 @@ def road_share(path: list[list[float]], road: np.ndarray | None) -> float | None
     return float(np.mean(on)) if on else 0.0
 
 
+def _round(v: float | None, nd: int = 2) -> float | None:
+    return None if v is None else round(v, nd)
+
+
 def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = None,
-              zones: list[dict] | None = None) -> dict:
+              zones: list[dict] | None = None, calibration: dict | None = None) -> dict:
     scene = None
     if scene_path is not None and scene_path.exists():
         import cv2
 
         scene = cv2.imread(str(scene_path), cv2.IMREAD_UNCHANGED)
     road = road_mask(scene) if scene is not None else None
+    cal = None
+    if calibration is not None:  # автокалибровка по пешеходам (эксперимент 010): скорость в м/с
+        from flow.calibration import Calibration, track_speed
+
+        c = calibration["calibration"]
+        cal = Calibration(c["aspect"], c["F"], c["theta"], c["C"], c["person_m"])
     runs = load_runs(run_dirs)
     if not runs:
         raise ValueError("нет прогонов с summary.json")
@@ -232,7 +242,7 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
     zs = Zones(zones or [], [e for r in runs for tr in r.tracks if max(p[3] for p in tr["path"]) >= FAR_H
                              for e in (tr["appear"], tr["disappear"])])
     # по учтённому треку: [бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки-биты, зона0, зона1,
-    # входы рядом — биты]
+    # входы рядом — биты, скорость м/с (если камера откалибрована)]
     compact = []
     for r in runs:
         dt = 1.0 / r.fps
@@ -259,7 +269,8 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
             mask = sum(1 << k for k, tag in enumerate(TAGS) if tag in tr.get("tags", []))
             compact.append([bi, mi, round(a["x"], 4), round(a["y"], 4), round(d["x"], 4), round(d["y"], 4),
                             round(tr["duration_s"], 1), None if rs is None else round(rs, 2), mask,
-                            zs.classify(a), zs.classify(d), zs.doors_passed(tr["path"])])
+                            zs.classify(a), zs.classify(d), zs.doors_passed(tr["path"]),
+                            None if cal is None or mi != 0 else _round(track_speed(tr["path"], cal))])
             for _, x, y, _h in tr["path"]:
                 cell = min(int(y * gy), gy - 1) * gx + min(int(x * gx), gx - 1)
                 key = f"{mi}:{cell}"
@@ -312,7 +323,7 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
         "bins": bins,
         "tags_order": list(TAGS),
         "modes": list(MODES),
-        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв), входы рядом
+        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв), входы рядом, скорость м/с
         "scene": scene is not None,
         "grid": list(GRID),
         "heat": [[[int(k.split(":")[0]), int(k.split(":")[1]), round(v, 1)] for k, v in h.items()] for h in heat],

@@ -69,7 +69,10 @@ def build(run_dirs: list[Path], out: Path, camera_dir: Path | None = None) -> Pa
     if camera_dir is not None and (camera_dir / "camera.json").exists():
         camera = json.loads((camera_dir / "camera.json").read_text(encoding="utf-8"))
     scene = camera_dir / "scene.png" if camera_dir is not None else None
-    agg = aggregate(run_dirs, camera.get("name", ""), scene, camera.get("zones"))
+    calib = camera_dir / "calibration.json" if camera_dir is not None else None
+    calibration = json.loads(calib.read_text(encoding="utf-8")) if calib is not None and calib.exists() else None
+    agg = aggregate(run_dirs, camera.get("name", ""), scene, camera.get("zones"), calibration)
+    agg["calibration"] = calibration
     agg["camera"].update(camera)
     weather = camera_dir / "weather.json" if camera_dir is not None else None
     agg["weather"] = json.loads(weather.read_text(encoding="utf-8")) if weather is not None and weather.exists() else None
@@ -218,6 +221,10 @@ function kpis() {
     [fmt(stops), "остановок от 5 с", `${pct(stops, walk.length)} от числа пешеходов`],
     [D.scene ? pct(road, walk.length) : "–", "по проезжей части", D.scene ? `${road} пешеходов переходили или шли по дороге` : "нет карты сцены"],
   ];
+  const sp = walk.map(t => t[12]).filter(v => v != null);
+  if (D.calibration) items.splice(3, 0, [sp.length ? median(sp).toFixed(2).replace(".", ",") + " м/с" : "–", "скорость ходьбы, медиана",
+    sp.length ? `медленнее 1 м/с: ${pct(sp.filter(v => v < 1).length, sp.length)} · оценка по росту людей` : ""]);
+  document.getElementById("kpis").style.gridTemplateColumns = `repeat(${items.length},1fr)`;
   document.getElementById("kpis").innerHTML = items.map(([v, l, n]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div><div class="n">${n}</div></div>`).join("");
 }
 

@@ -51,6 +51,10 @@ def main(argv: list[str] | None = None) -> None:
     cl.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов или папка камеры целиком")
     cl.add_argument("--review", type=Path, default=None, help="собрать страницу проверки человеком сюда (без пересчёта)")
 
+    ca = sub.add_parser("calibrate", help="автокалибровка камеры по росту и скорости пешеходов: метры и м/с без разметки")
+    ca.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов камеры или папка камеры целиком")
+    ca.add_argument("--camera", type=Path, required=True, help="папка камеры в configs/cameras — туда ляжет calibration.json")
+
     args = parser.parse_args(argv)
     for key in ("run_dirs",):  # папка камеры вместо списка часов: берём все прогоны внутри (на Windows * не раскрывается)
         if hasattr(args, key):
@@ -63,6 +67,18 @@ def main(argv: list[str] | None = None) -> None:
 
         out = args.out or args.run_dirs[0].parent / "report.html" if len(args.run_dirs) > 1 else args.out or args.run_dirs[0] / "report.html"
         print(build_report(args.run_dirs, out, args.camera))
+    if args.command == "calibrate":
+        from flow.calibration import fit
+
+        tracks, aspect = [], None
+        for d in args.run_dirs:
+            w, h = json.loads((d / "summary.json").read_text(encoding="utf-8"))["frame_size"]
+            aspect = w / h
+            tracks += [json.loads(x) for x in (d / "tracks.jsonl").read_text(encoding="utf-8").splitlines() if x]
+        cal, rep = fit(tracks, aspect)
+        out = {"calibration": cal.to_dict(), "check": rep, "runs": [d.name for d in args.run_dirs], "tracks": len(tracks)}
+        (args.camera / "calibration.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(json.dumps(out, ensure_ascii=False))
     if args.command == "classify":
         from flow.classify import classify_run, load_model, review_page
 
