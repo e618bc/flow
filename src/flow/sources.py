@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import BinaryIO
 
 import av
 import numpy as np
@@ -19,7 +20,7 @@ class Frame:
 
 
 def read_frames(
-    uri: str,
+    uri: str | BinaryIO,
     fps: float,
     start_s: float = 0.0,
     duration_s: float | None = None,
@@ -28,8 +29,9 @@ def read_frames(
     """Читает источник и выдаёт кадры с шагом 1/fps по меткам времени видео.
 
     Декодируются все кадры (так устроен H.264), но в массив переводятся только выбранные.
+    `uri` — путь, адрес или файловый объект (живой поток HLS из flow.live).
     """
-    options = {"rtsp_transport": "tcp"} if uri.startswith("rtsp://") else {}
+    options = {"rtsp_transport": "tcp"} if isinstance(uri, str) and uri.startswith("rtsp://") else {}
     with av.open(uri, options=options) as container:
         stream = container.streams.video[0]
         stream.thread_type = "AUTO"

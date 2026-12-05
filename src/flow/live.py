@@ -1,0 +1,763 @@
+"""Живой поток: анализ камеры в реальном времени и локальная страница с картинкой и счётчиками.
+
+    uv run flow live https://www.youtube.com/watch?v=… --camera configs/cameras/kabukicho2
+    uv run flow live rtsp://камера/поток
+    uv run flow live запись.mp4 --camera configs/cameras/bucharest_victoriei
+
+Страница — http://localhost:8001: кадр с разметкой (рамки и номера треков, следы, зоны камеры, головы
+пикселизованы), рядом счётчики раз в секунду. Отставать нельзя: поток чтения держит только последний кадр,
+обработка берёт его, лишние кадры пропускаются. Файл читается с темпом реального времени, как камера.
+Трансляцию YouTube открываем через yt-dlp, поток HLS (.m3u8) качаем сами (см. HlsStream).
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import io
+import json
+import math
+import queue
+import shutil
+import subprocess
+import threading
+import time
+import urllib.request
+from collections import Counter, deque
+from dataclasses import dataclass, field
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urljoin, urlparse
+
+import cv2
+import numpy as np
+
+from flow.aggregate import FAR_H, Zones
+from flow.pipeline import MIN_TRACK_POINTS, track_frame, track_record
+from flow.render import OverlayPainter, draw_zones
+from flow.sources import read_frames
+from flow.tracking import PersonTracker, StitchConfig, Track, TrackerConfig
+
+ASSETS = Path(__file__).parent / "assets"
+YTDLP_FORMAT = "best[height<=1080]/bestvideo[height<=1080]"  # у трансляций YouTube только видео без звука
+SAMPLE_X = 2  # поток чтения выдаёт кадры вдвое чаще анализа: обработка берёт самый свежий
+STATS_WINDOW_S = 10.0  # кадры в секунду и задержка — за последние столько секунд
+OUT_WIDTH = 1280
+JPEG_QUALITY = 80
+
+
+def parse_imgsz(text: str) -> tuple[int, int]:
+    """Вход детектора: «ВЫСОТАxШИРИНА», как у `flow run`, или одна ширина — высота под кадр 16:9, кратная 32."""
+    parts = [int(v) for v in text.lower().split("x")]
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    w = parts[0]
+    return math.ceil(w * 9 / 16 / 32) * 32, w
+
+
+def is_youtube(uri: str) -> bool:
+    host = urlparse(uri).netloc.lower()
+    return host.endswith("youtube.com") or host.endswith("youtu.be")
+
+
+def is_hls(uri: str) -> bool:
+    u = urlparse(uri)
+    return u.scheme in ("http", "https") and u.path.lower().endswith(".m3u8")
+
+
+def source_label(uri: str) -> str:
+    """Подпись источника на странице: без логина и пароля из адреса камеры."""
+    u = urlparse(uri)
+    if is_youtube(uri):
+        return "YouTube, прямая трансляция"
+    if u.scheme in ("rtsp", "rtsps", "http", "https", "rtmp", "srt", "udp"):
+        return f"{u.scheme}://{u.hostname or ''}"
+    return Path(uri).name
+
+
+def resolve_youtube(uri: str) -> str:
+    """Прямая ссылка на поток трансляции (yt-dlp запускаем через uv, как scripts/day.py)."""
+    uv = shutil.which("uv")
+    if uv is None:
+        raise RuntimeError("не найден uv: он нужен, чтобы запустить yt-dlp")
+    cmd = [uv, "tool", "run", "--from", "yt-dlp[default,deno]", "yt-dlp", "-g", "-f", YTDLP_FORMAT, uri]
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    urls = [line.strip() for line in out.stdout.splitlines() if line.strip().startswith("http")]
+    if out.returncode != 0 or not urls:
+        raise RuntimeError("yt-dlp не дал ссылку: " + (out.stderr.strip().splitlines() or ["?"])[-1])
+    return urls[0]
+
+
+# --- HLS: плейлист и куски качаем сами ---
+
+
+@dataclass
+class Segment:
+    seq: int
+    url: str
+    duration: float
+    wall: float | None  # реальное время начала куска (EXT-X-PROGRAM-DATE-TIME), секунды эпохи
+
+
+@dataclass
+class Playlist:
+    segments: list[Segment] = field(default_factory=list)
+    variants: list[tuple[int, int, str]] = field(default_factory=list)  # главный плейлист: (высота, битрейт, адрес)
+    target: float = 2.0
+    ended: bool = False
+    init: str | None = None  # EXT-X-MAP: начало потока fMP4
+
+
+def _attrs(text: str) -> dict[str, str]:
+    out, key, val, quoted, cur = {}, "", "", False, ""
+    for ch in text + ",":
+        if ch == '"':
+            quoted = not quoted
+        elif ch == "=" and not quoted and not key:
+            key, cur = cur, ""
+        elif ch == "," and not quoted:
+            if key:
+                out[key.strip()] = cur.strip()
+            key, cur = "", ""
+        else:
+            cur += ch
+    return out
+
+
+def parse_playlist(text: str, base: str) -> Playlist:
+    pl = Playlist()
+    seq, wall, dur, variant = 0, None, None, None
+    for line in (s.strip() for s in text.splitlines()):
+        if not line:
+            continue
+        if line.startswith("#EXT-X-MEDIA-SEQUENCE:"):
+            seq = int(line.split(":", 1)[1])
+        elif line.startswith("#EXT-X-TARGETDURATION:"):
+            pl.target = float(line.split(":", 1)[1])
+        elif line.startswith("#EXT-X-PROGRAM-DATE-TIME:"):
+            wall = datetime.fromisoformat(line.split(":", 1)[1].replace("Z", "+00:00")).timestamp()
+        elif line.startswith("#EXTINF:"):
+            dur = float(line[8:].split(",")[0])
+        elif line.startswith("#EXT-X-STREAM-INF:"):
+            variant = _attrs(line.split(":", 1)[1])
+        elif line.startswith("#EXT-X-MAP:"):
+            pl.init = urljoin(base, _attrs(line.split(":", 1)[1]).get("URI", ""))
+        elif line.startswith("#EXT-X-ENDLIST"):
+            pl.ended = True
+        elif not line.startswith("#"):
+            url = urljoin(base, line)
+            if variant is not None:
+                height = int(variant.get("RESOLUTION", "0x0").lower().split("x")[-1] or 0)
+                pl.variants.append((height, int(variant.get("BANDWIDTH", 0)), url))
+                variant = None
+                continue
+            d = dur if dur is not None else pl.target
+            pl.segments.append(Segment(seq, url, d, wall))
+            seq += 1
+            wall = wall + d if wall is not None else None
+            dur = None
+    return pl
+
+
+def pick_variant(variants: list[tuple[int, int, str]], max_height: int = 1080) -> str:
+    """Лучший вариант не выше max_height; если все выше — самый маленький."""
+    fit = [v for v in variants if v[0] <= max_height]
+    return max(fit)[2] if fit else min(variants)[2]
+
+
+def _get(url: str, timeout: float = 15.0) -> bytes:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "flow-live"}), timeout=timeout) as r:
+        return r.read()
+
+
+class HlsStream(io.RawIOBase):
+    """Живой поток HLS: плейлист и куски качаем сами и отдаём PyAV одной лентой (MPEG-TS).
+
+    Зачем сами: TLS внутри PyAV (gnutls) ищет сертификаты по пути CentOS и на других Linux не открывает
+    https-куски; к тому же так известно реальное время каждого куска (EXT-X-PROGRAM-DATE-TIME), и видна
+    задержка от камеры. Начинаем в `start_s` секундах от живого края; если загрузка или декодирование отстали
+    больше чем на `max_behind_s`, куски пропускаем и прыгаем к живому краю — очередь не копится.
+    """
+
+    def __init__(self, url: str, start_s: float = 3.0, max_behind_s: float = 6.0, timeout: float = 20.0):
+        super().__init__()
+        self.url, self.start_s, self.max_behind_s, self.timeout = url, start_s, max_behind_s, timeout
+        self.chunks: queue.Queue[tuple[bytes, float | None, float] | None] = queue.Queue()
+        self.buf = memoryview(b"")
+        self.reading_wall: float | None = None  # реальное время куска, который сейчас читает декодер
+        self.skipped_s = 0.0
+        self.error: str | None = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._fetch, daemon=True, name="hls")
+        self._thread.start()
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, b) -> int:
+        while not len(self.buf):
+            if self._stop.is_set():
+                return 0
+            self._drop_backlog()
+            try:
+                item = self.chunks.get(timeout=self.timeout)
+            except queue.Empty:
+                self.error = self.error or f"нет данных {self.timeout:.0f} с"
+                return 0
+            if item is None:
+                return 0
+            self.buf, self.reading_wall = memoryview(item[0]), item[1]
+        n = min(len(b), len(self.buf))
+        b[:n] = self.buf[:n]
+        self.buf = self.buf[n:]
+        return n
+
+    def _drop_backlog(self) -> None:
+        """Декодер не успевает за сетью: старые куски выбрасываем, оставляем последние start_s секунд."""
+        with self.chunks.mutex:
+            q = self.chunks.queue
+            total = sum(c[2] for c in q if c is not None)
+            if total <= self.max_behind_s:
+                return
+            while q and q[0] is not None and total - q[0][2] >= self.start_s:
+                total -= q[0][2]
+                self.skipped_s += q.popleft()[2]
+
+    def close(self) -> None:
+        self._stop.set()
+        super().close()
+
+    def _fetch(self) -> None:
+        url, next_seq, init_sent = self.url, None, False
+        try:
+            while not self._stop.is_set():
+                t0 = time.monotonic()
+                pl = parse_playlist(_get(url).decode("utf-8", "replace"), url)
+                if pl.variants:
+                    url = pick_variant(pl.variants)
+                    continue
+                if pl.init and not init_sent:
+                    self.chunks.put((_get(pl.init), None, 0.0))
+                    init_sent = True
+                segs = pl.segments
+                if next_seq is None and segs:
+                    next_seq = segs[0].seq if pl.ended else live_start(segs, self.start_s)
+                new = [s for s in segs if next_seq is not None and s.seq >= next_seq]
+                if sum(s.duration for s in new) > self.max_behind_s + self.start_s:  # отстали от живого края
+                    keep = live_start(new, self.start_s)
+                    self.skipped_s += sum(s.duration for s in new if s.seq < keep)
+                    new = [s for s in new if s.seq >= keep]
+                for s in new:
+                    if self._stop.is_set():
+                        return
+                    self.chunks.put((_get(s.url), s.wall, s.duration))
+                    next_seq = s.seq + 1
+                if pl.ended and (not segs or next_seq is None or next_seq > segs[-1].seq):
+                    break
+                # плейлист живой трансляции YouTube весит сотни КБ: перечитываем не чаще раза в 2 с
+                wait = max(pl.target, 2.0) if new else pl.target / 2
+                self._stop.wait(max(0.0, wait - (time.monotonic() - t0)))
+        except Exception as e:  # сеть, устаревшая ссылка — источник переподключится
+            self.error = f"{type(e).__name__}: {e}"
+        finally:
+            self.chunks.put(None)
+
+
+def live_start(segs: list[Segment], start_s: float) -> int:
+    """Номер куска, с которого до живого края остаётся не меньше start_s секунд."""
+    acc, i = 0.0, len(segs)
+    while i > 0 and acc < start_s:
+        i -= 1
+        acc += segs[i].duration
+    return segs[i].seq if segs else 0
+
+
+# --- темп реального времени и «только последний кадр» ---
+
+
+class PlayoutClock:
+    """Время показа кадров источника по их меткам: темп реального времени, как у камеры.
+
+    Кадр с меткой t показывается в anchor_now + (t − anchor_t). Если источник отстал больше чем на
+    `max_behind` (сеть, медленное декодирование), отсчёт начинается заново от текущего момента — догоняем живой
+    поток, а не копим очередь. Метки пошли назад или вперёд дальше `max_ahead` (переподключение, пропуск
+    кусков) — тоже заново, `epoch` растёт. Выдаваемое время не убывает.
+    """
+
+    def __init__(self, max_behind: float = 2.0, max_ahead: float = 1.0):
+        self.max_behind, self.max_ahead = max_behind, max_ahead
+        self.anchor: tuple[float, float] | None = None
+        self.last_t = -math.inf
+        self.last_due = -math.inf
+        self.epoch = 0  # растёт, когда метки источника скачут
+        self.resyncs = 0  # сколько раз догоняли, отстав
+
+    def due(self, t: float, now: float) -> float:
+        d = None if self.anchor is None else self.anchor[1] + t - self.anchor[0]
+        if d is None or t < self.last_t - 1e-6 or d - now > self.max_ahead:
+            self.anchor, d = (t, now), now
+            self.epoch += 1
+        elif now - d > self.max_behind:
+            self.anchor, d = (t, now), now
+            self.resyncs += 1
+        d = max(d, self.last_due)
+        self.last_t, self.last_due = t, d
+        return d
+
+
+class Latest:
+    """Последнее значение и его номер. Писатель заменяет, читатель ждёт значения новее своего номера."""
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self.seq = 0
+        self.value: Any = None
+
+    def put(self, value: Any) -> None:
+        with self._cond:
+            self.value = value
+            self.seq += 1
+            self._cond.notify_all()
+
+    def wait_newer(self, seq: int, timeout: float) -> tuple[int, Any]:
+        with self._cond:
+            self._cond.wait_for(lambda: self.seq > seq, timeout)
+            return self.seq, self.value
+
+
+@dataclass
+class Captured:
+    image: np.ndarray  # BGR
+    due: float  # time.monotonic() момента кадра в живом потоке
+    capture: float | None  # реальное время съёмки (секунды эпохи), если источник его сообщает
+
+
+class FrameSource:
+    """Поток чтения: открывает источник, выдаёт кадры с темпом реального времени в `latest`, переподключается."""
+
+    def __init__(self, uri: str, sample_fps: float):
+        self.uri, self.sample_fps = uri, sample_fps
+        self.is_file = Path(uri).exists()
+        self.latest = Latest()
+        self.status = "подключение к источнику"
+        self.finished = threading.Event()
+        self.stop = threading.Event()
+        self.reconnects = 0
+        self.resyncs = 0
+        self.hls_skipped_s = 0.0
+        self.source_fps: float | None = None
+        self._thread = threading.Thread(target=self._run, daemon=True, name="source")
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def _open(self) -> str | HlsStream:
+        url = resolve_youtube(self.uri) if is_youtube(self.uri) else self.uri
+        return HlsStream(url) if is_hls(url) else url
+
+    def _run(self) -> None:
+        delay = 1.0
+        while not self.stop.is_set():
+            got = 0
+            try:
+                self.status = "подключение к источнику"
+                got = self._read_once()
+                if self.is_file:
+                    self.status = "запись закончилась"
+                    break
+                self.status = "поток прервался, переподключаюсь"
+            except Exception as e:
+                self.status = f"ошибка источника, переподключаюсь: {type(e).__name__}: {e}"[:300]
+                if self.is_file:
+                    break
+            print(f"источник: {self.status}", flush=True)
+            delay = 1.0 if got > 0 else min(delay * 2, 30.0)
+            self.reconnects += 1
+            self.stop.wait(delay)
+        self.finished.set()
+
+    def _read_once(self) -> int:
+        src = self._open()
+        hls = src if isinstance(src, HlsStream) else None
+        clock = PlayoutClock()
+        cap_anchor, epoch, n = None, -1, 0
+        try:
+            with contextlib.closing(read_frames(src, self.sample_fps)) as frames:
+                for f in frames:
+                    if self.stop.is_set():
+                        break
+                    now = time.monotonic()
+                    due = clock.due(f.t, now)
+                    while (wait := due - time.monotonic()) > 0 and not self.stop.is_set():
+                        time.sleep(min(wait, 0.2))
+                    capture = None
+                    if hls is not None:
+                        if clock.epoch != epoch:  # метки скакнули — привязка к реальному времени заново
+                            epoch, cap_anchor = clock.epoch, (f.t, hls.reading_wall)
+                        if cap_anchor[1] is not None:
+                            capture = cap_anchor[1] + f.t - cap_anchor[0]
+                        self.hls_skipped_s = hls.skipped_s
+                    self.latest.put(Captured(f.image, due, capture))
+                    if n == 0:
+                        self.status = "идёт"
+                    n += 1
+                    self.resyncs = clock.resyncs
+        finally:
+            if hls is not None:
+                if hls.error:
+                    self.status = f"поток HLS: {hls.error}"[:300]
+                hls.close()
+        return n
+
+
+# --- счётчики сеанса ---
+
+
+class LiveStats:
+    """Счётчики сеанса. Наружу — только числа: сколько людей, потоки между зонами, скорость обработки."""
+
+    def __init__(self, zones: list[dict] | None = None, window_s: float = STATS_WINDOW_S):
+        self.zones = Zones(zones, []) if zones else None
+        self.window_s = window_s
+        self.lock = threading.Lock()
+        self.started_wall = datetime.now()
+        self.started_mono = time.monotonic()
+        self.frames = 0
+        self.skipped = 0  # кадры чтения, которые обработка не успела взять
+        self.in_frame = 0
+        self.passed = 0  # законченные треки людей (как в отчёте: хотя бы раз не мельче FAR_H)
+        self.far = 0  # обрывки вдали — не считаем
+        self.flows: Counter = Counter()  # (зона появления, зона исчезновения) → людей
+        self.breaks = 0  # начались или кончились вне зон (обрыв за помехой)
+        self.recent: deque = deque()  # (момент выдачи, задержка обработки, задержка от съёмки)
+
+    def track(self, rec: dict) -> None:
+        with self.lock:
+            if max(p[3] for p in rec["path"]) < FAR_H:
+                self.far += 1
+                return
+            self.passed += 1
+            if self.zones is not None:
+                a, d = self.zones.classify(rec["appear"]), self.zones.classify(rec["disappear"])
+                if a >= 0 and d >= 0:
+                    self.flows[(a, d)] += 1
+                else:
+                    self.breaks += 1
+
+    def frame(self, published: float, due: float, capture_lag: float | None, in_frame: int, skipped: int) -> None:
+        with self.lock:
+            self.frames += 1
+            self.skipped += skipped
+            self.in_frame = in_frame
+            self.recent.append((published, published - due, capture_lag))
+            while self.recent and self.recent[0][0] < published - self.window_s:
+                self.recent.popleft()
+
+    def snapshot(self, now: float | None = None) -> dict:
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            rec = [r for r in self.recent if r[0] >= now - self.window_s]
+            span = min(self.window_s, now - self.started_mono)
+            lags = [r[2] for r in rec if r[2] is not None]
+            zones = self.zones.zones if self.zones is not None else []
+            flows = [{"from": zones[a]["id"], "from_name": zones[a]["name"], "to": zones[b]["id"],
+                      "to_name": zones[b]["name"], "n": n} for (a, b), n in self.flows.most_common()]
+            return {
+                "started": self.started_wall.isoformat(timespec="seconds"),
+                "uptime_s": round(now - self.started_mono, 1),
+                "in_frame": self.in_frame if rec else 0,
+                "passed": self.passed,
+                "far_fragments": self.far,
+                "fps": round(len(rec) / span, 2) if span > 0 else 0.0,
+                "latency_s": round(float(np.mean([r[1] for r in rec])), 3) if rec else None,
+                "latency_max_s": round(max(r[1] for r in rec), 3) if rec else None,
+                "live_lag_s": round(float(np.mean(lags)), 2) if lags else None,
+                "frames": self.frames,
+                "skipped": self.skipped,
+                "zones": [{"id": z["id"], "name": z["name"]} for z in zones],
+                "flows": flows,
+                "breaks": self.breaks,
+            }
+
+
+# --- сеанс: детектор, трекер, наложение ---
+
+
+class LiveSession:
+    def __init__(self, uri: str, camera: Path | None, fps: float, imgsz: tuple[int, int], weights: str):
+        from flow.detection import Detector
+
+        cam = json.loads((camera / "camera.json").read_text(encoding="utf-8")) if camera else {}
+        self.title = cam.get("title") or (camera.name if camera else "")
+        self.zones: list[dict] = cam.get("zones") or []
+        self.fps = fps
+        self.uri = uri
+        self.detector = Detector(weights, imgsz=imgsz)
+        self.source = FrameSource(uri, fps * SAMPLE_X)
+        self.stats = LiveStats(self.zones)
+        self.jpeg = Latest()
+        self.tracker: PersonTracker | None = None
+        self.painter: OverlayPainter | None = None
+        self.size = (0, 0)
+        self.stitch = StitchConfig()
+        self.stop = threading.Event()
+
+    def info(self) -> dict:
+        s = self.source
+        return {"title": self.title, "source": source_label(self.uri), "status": s.status,
+                "detector": self.detector.name, "device": self.detector.device, "target_fps": self.fps,
+                "frame_size": list(self.size), "reconnects": s.reconnects, "resyncs": s.resyncs,
+                "hls_skipped_s": round(s.hls_skipped_s, 1), "max_gap_s": self.stitch.max_gap_s}
+
+    def snapshot(self) -> dict:
+        return {**self.stats.snapshot(), **self.info()}
+
+    def _finish(self, done: list[Track]) -> None:
+        if self.painter is not None:
+            self.painter.finished(done)
+        w, h = self.size
+        for tr in done:
+            if len(tr.points) >= MIN_TRACK_POINTS:
+                self.stats.track(track_record(tr, w, h, self.stitch.edge_margin))
+
+    def run(self) -> None:
+        """Обработка: берёт самый свежий кадр, не чаще fps раз в секунду."""
+        self.source.start()
+        mono0 = self.stats.started_mono
+        step = 1.0 / self.fps
+        seq, last_due = 0, -math.inf
+        while not self.stop.is_set():
+            new_seq, item = self.source.latest.wait_newer(seq, 0.5)
+            if new_seq == seq:
+                if self.source.finished.is_set():
+                    break
+                continue
+            skipped, seq = new_seq - seq - 1, new_seq
+            if item.due < last_due + step - 0.02:
+                continue  # чаще заданного fps не анализируем: ждём следующий кадр
+            last_due = item.due
+            self._process(item, item.due - mono0, skipped)
+        if self.tracker is not None:
+            self._finish(self.tracker.flush())
+
+    def _process(self, item: Captured, t: float, skipped: int) -> None:
+        img = item.image
+        h, w = img.shape[:2]
+        if (w, h) != self.size:  # первый кадр или поток сменил размер — трекер заново
+            if self.tracker is not None:
+                self._finish(self.tracker.flush())
+            self.size = (w, h)
+            self.tracker = PersonTracker(w, h, TrackerConfig(fps=self.fps), self.stitch)
+            self.painter = OverlayPainter(w, min(OUT_WIDTH, w))
+        dets = self.detector(img)
+        self._finish(track_frame(self.tracker, t, dets))
+        active = list(self.tracker.active.values())
+        visible = sum(1 for tr in active if tr.last.t == t)
+        canvas = img.copy()
+        if self.zones:
+            draw_zones(canvas, self.zones)
+        clock = datetime.fromtimestamp(self.stats.started_wall.timestamp() + t).strftime("%H:%M:%S")
+        out = self.painter.draw(canvas, t, active, clock)
+        jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
+        self.jpeg.put(jpg)
+        lag = time.time() - item.capture if item.capture is not None else None
+        self.stats.frame(time.monotonic(), item.due, lag, visible, skipped)
+
+
+# --- веб-страница ---
+
+
+def mjpeg_part(jpeg: bytes) -> bytes:
+    return b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n"
+
+
+def page(session: LiveSession) -> bytes:
+    fonts = {k: base64.b64encode((ASSETS / f"manrope-{k}.woff2").read_bytes()).decode() for k in ("latin", "cyrillic")}
+    html = (PAGE.replace("__STATS__", json.dumps(session.snapshot(), ensure_ascii=False))
+            .replace("__FONT_LATIN__", fonts["latin"]).replace("__FONT_CYRILLIC__", fonts["cyrillic"]))
+    return html.encode("utf-8")
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: _Server
+
+    def log_message(self, *args) -> None:  # тишина в консоли: запросы раз в секунду
+        pass
+
+    def _send(self, body: bytes, ctype: str, code: int = 200) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        s = self.server.session
+        path = urlparse(self.path).path
+        try:
+            if path == "/":
+                self._send(page(s), "text/html; charset=utf-8")
+            elif path == "/stats.json":
+                self._send(json.dumps(s.snapshot(), ensure_ascii=False).encode(), "application/json; charset=utf-8")
+            elif path == "/frame.jpg":
+                jpg = s.jpeg.value
+                if jpg:
+                    self._send(jpg, "image/jpeg")
+                else:
+                    self._send("кадра ещё нет".encode(), "text/plain; charset=utf-8", 503)
+            elif path == "/stream.mjpg":
+                self._stream(s)
+            else:
+                self._send("нет такой страницы".encode(), "text/plain; charset=utf-8", 404)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _stream(self, s: LiveSession) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        seq = 0
+        while not s.stop.is_set():
+            new, jpg = s.jpeg.wait_newer(seq, 1.0)
+            if new == seq or jpg is None:
+                continue
+            seq = new  # медленный клиент получает только свежие кадры, очередь не копится
+            self.wfile.write(mjpeg_part(jpg))
+            self.wfile.flush()
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    session: LiveSession
+
+
+def serve(uri: str, camera: Path | None, fps: float, imgsz: tuple[int, int], weights: str,
+          port: int = 8001, host: str = "127.0.0.1") -> dict:
+    server = _Server((host, port), _Handler)  # порт занят — ошибка сразу, до загрузки детектора
+    session = LiveSession(uri, camera, fps, imgsz, weights)
+    server.session = session
+    threading.Thread(target=server.serve_forever, daemon=True, name="http").start()
+    print(f"Страница: http://localhost:{port}   источник: {source_label(uri)}   остановить: Ctrl+C", flush=True)
+    worker = threading.Thread(target=session.run, daemon=True, name="process")
+    worker.start()
+    try:
+        while True:
+            time.sleep(10)
+            snap = session.snapshot()
+            print(f"{datetime.now():%H:%M:%S}  {snap['status']}  кадр/с {snap['fps']}  задержка {snap['latency_s']} с"
+                  f"  от съёмки {snap['live_lag_s']} с  в кадре {snap['in_frame']}  прошли {snap['passed']}", flush=True)
+    except KeyboardInterrupt:
+        pass
+    session.stop.set()
+    session.source.stop.set()
+    worker.join(timeout=5)
+    server.shutdown()
+    return session.snapshot()
+
+
+PAGE = r"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flow: живой поток</title>
+<style>
+@font-face{font-family:Manrope;font-weight:200 800;font-display:block;src:url(data:font/woff2;base64,__FONT_LATIN__) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Manrope;font-weight:200 800;font-display:block;src:url(data:font/woff2;base64,__FONT_CYRILLIC__) format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+:root{--z950:#09090b;--z900:#18181b;--z800:#27272a;--z500:#71717a;--z400:#a1a1aa;--z300:#d4d4d8;--z50:#fafafa;--live:#4ade80;--warn:#fbbf24}
+*{box-sizing:border-box;margin:0;padding:0;border:0;border-radius:0}
+html,body{background:var(--z950);color:var(--z50);font-family:Manrope,system-ui,sans-serif;font-size:13px;line-height:1.4;-webkit-font-smoothing:antialiased}
+.wrap{padding:14px 18px;display:grid;grid-template-rows:auto 1fr;gap:12px;height:100vh}
+header{display:flex;align-items:baseline;gap:18px}
+.brand{font-weight:800;font-size:20px;letter-spacing:-.02em}
+.cam{font-size:15px;font-weight:600}
+.sub{color:var(--z400)}
+#status{margin-left:auto;font-weight:600;color:var(--z400)}
+#status.on{color:var(--live)}#status.warn{color:var(--warn)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:2px;min-height:0}
+.view{background:#000;display:flex;align-items:center;justify-content:center;min-height:0}
+.view img{display:block;max-width:100%;max-height:calc(100vh - 70px);object-fit:contain}
+aside{display:grid;gap:2px;align-content:start;overflow:auto}
+.kpi{background:var(--z900);padding:12px 14px}
+.kpi .v{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.kpi .l{color:var(--z300);margin-top:3px}
+.kpi .n{color:var(--z500);font-size:11px;margin-top:2px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.pair .v{font-size:26px}
+.panel{background:var(--z900);padding:12px 14px}
+.panel h3{font-size:11px;font-weight:600;color:var(--z300);margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--z500);font-weight:500;font-size:11px;padding:0 0 4px}
+td{padding:3px 0;vertical-align:top}
+td.n,th.n{text-align:right;font-weight:700}
+.z{display:inline-block;min-width:18px;text-align:center;background:var(--z50);color:var(--z950);font-weight:800;margin-right:6px}
+.zn{color:var(--z400);font-size:11px}
+.meta{color:var(--z500);font-size:11px;background:var(--z900);padding:10px 14px}
+.empty{color:var(--z500)}
+</style></head><body><div class="wrap">
+<header><div class="brand">Flow</div><div class="cam" id="title"></div><div class="sub" id="source"></div><div id="status"></div></header>
+<main>
+<div class="view"><img id="video" src="/frame.jpg" alt="кадр камеры с разметкой"></div>
+<aside>
+<div class="kpi"><div class="v" id="in_frame">0</div><div class="l">людей в кадре сейчас</div></div>
+<div class="kpi"><div class="v" id="passed">0</div><div class="l">прошли с начала сеанса</div><div class="n" id="passed_note"></div></div>
+<div class="pair">
+<div class="kpi"><div class="v" id="fps">0</div><div class="l">кадров в секунду</div><div class="n" id="fps_note"></div></div>
+<div class="kpi"><div class="v" id="latency">0</div><div class="l">задержка, с</div><div class="n" id="latency_note"></div></div>
+</div>
+<div class="kpi"><div class="v" id="started"></div><div class="l">начало сеанса</div><div class="n" id="uptime"></div></div>
+<div class="panel" id="flows_panel"><h3>Потоки между зонами</h3><div id="flows"></div></div>
+<div class="meta" id="meta"></div>
+</aside>
+</main></div>
+<script>
+const $ = id => document.getElementById(id);
+const num = (v, d = 0) => v == null ? "нет" : Number(v).toLocaleString("ru-RU", {minimumFractionDigits: d, maximumFractionDigits: d});
+const dur = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h} ч ${m} мин` : m ? `${m} мин ${s % 60} с` : `${s} с`; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function show(d) {
+  $("title").textContent = d.title || "Камера";
+  $("source").textContent = d.source;
+  const st = $("status");
+  st.textContent = d.status === "идёт" ? "в эфире" : d.status;
+  st.className = d.status === "идёт" ? "on" : "warn";
+  $("in_frame").textContent = num(d.in_frame);
+  $("passed").textContent = num(d.passed);
+  $("passed_note").textContent = `человек засчитывается через ${num(d.max_gap_s)} с после того, как ушёл из кадра`;
+  $("fps").textContent = num(d.fps, 1);
+  $("fps_note").textContent = `анализа из ${num(d.target_fps)} заданных`;
+  $("latency").textContent = d.latency_s == null ? "нет" : num(d.latency_s, 2);
+  $("latency_note").textContent = d.live_lag_s != null
+    ? `от кадра до разметки; от съёмки ${num(d.live_lag_s, 1)} с с учётом YouTube`
+    : "от кадра до разметки";
+  const t0 = new Date(d.started);
+  $("started").textContent = t0.toLocaleTimeString("ru-RU");
+  $("uptime").textContent = `${t0.toLocaleDateString("ru-RU")}, идёт ${dur(d.uptime_s)}`;
+  const fp = $("flows_panel");
+  fp.style.display = d.zones.length ? "" : "none";
+  if (d.zones.length) {
+    const rows = d.flows.slice(0, 8).map(f => `<tr><td><span class="z">${esc(f.from)}</span><span class="zn">${esc(f.from_name)}</span></td>` +
+      `<td><span class="z">${esc(f.to)}</span><span class="zn">${esc(f.to_name)}</span></td><td class="n">${num(f.n)}</td></tr>`).join("");
+    $("flows").innerHTML = d.flows.length
+      ? `<table><tr><th>откуда</th><th>куда</th><th class="n">людей</th></tr>${rows}</table>` +
+        `<div class="zn" style="margin-top:6px">ещё ${num(d.breaks)} начались или кончились вне зон</div>`
+      : `<div class="empty">пока никто не прошёл из зоны в зону</div>`;
+  }
+  const size = d.frame_size[0] ? `кадр ${d.frame_size[0]}×${d.frame_size[1]}` : "";
+  $("meta").textContent = [`детектор ${d.detector}, ${d.device === "cuda" ? "видеокарта" : "процессор"}`, size,
+    `обработано кадров ${num(d.frames)}`, `пропущено ради реального времени ${num(d.skipped)}`,
+    d.reconnects ? `переподключений ${num(d.reconnects)}` : ""].filter(Boolean).join("; ");
+}
+show(__STATS__);
+async function poll() {
+  try { show(await (await fetch("/stats.json", {cache: "no-store"})).json()); } catch (e) { $("status").textContent = "нет связи с сервером"; $("status").className = "warn"; }
+}
+setInterval(poll, 1000);
+const video = $("video");
+function stream() { video.src = "/stream.mjpg?" + Date.now(); }
+video.onerror = () => setTimeout(stream, 2000);
+window.addEventListener("load", () => setTimeout(stream, 300));
+</script></body></html>
+"""
