@@ -160,10 +160,14 @@ const observedH = () => { let s = 0; for (let i = S.a; i <= S.b; i++) s += BINS[
 
 // --- маршруты за выбранное время: 8 самых частых, у каждого свой цвет ---
 let TOP = [], COLOR = {};
+let MAIN = []; // 8 главных маршрутов за весь период: их набор и цвета не зависят от выбранного времени
 function computeRoutes() {
-  const c = {}; T.forEach(t => { if (t[1] === 0 && inRange(t[0])) { const k = routeKey(t); if (k) c[k] = (c[k] || 0) + 1; } });
-  TOP = Object.entries(c).sort((x, y) => y[1] - x[1]).slice(0, 8);
-  COLOR = {}; TOP.forEach(([k], i) => COLOR[k] = COLORS[i]);
+  if (!MAIN.length) { const all = {}; T.forEach(t => { if (t[1] === 0) { const k = routeKey(t); if (k) all[k] = (all[k] || 0) + 1; } });
+    MAIN = Object.entries(all).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k]) => k); }
+  COLOR = {}; MAIN.forEach((k, i) => COLOR[k] = COLORS[i]);
+  const c = Object.fromEntries(MAIN.map(k => [k, 0]));
+  T.forEach(t => { if (t[1] === 0 && inRange(t[0])) { const k = routeKey(t); if (k in c) c[k]++; } });
+  TOP = Object.entries(c).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]);
   [...S.routes].forEach(k => { if (!COLOR[k]) S.routes.delete(k); });
 }
 const routeOk = t => !S.routes.size || S.routes.has(routeKey(t));
@@ -191,7 +195,7 @@ function strip() {
   const per = BINS.map(b => b.observed_s / 3600), picked = S.a > 0 || S.b < NB - 1;
   let series;
   if (S.mode === "all") series = [{ k: "all", c: css("--dim"), v: BINS.map(b => b.counts.walking) }];
-  else { const keys = S.routes.size ? [...S.routes] : TOP.map(([k]) => k), full = new Array(NB).fill(0);
+  else { const keys = S.routes.size ? [...S.routes] : MAIN, full = new Array(NB).fill(0);
     series = keys.map(k => ({ k, c: COLOR[k], v: new Array(NB).fill(0) })); const byKey = Object.fromEntries(series.map(x => [x.k, x]));
     T.forEach(t => { if (t[1] !== 0) return; const k = routeKey(t); if (k) full[t[0]]++; const x = byKey[k]; if (x) x.v[t[0]]++; });
     if (S.mode === "share") { // доли: каждый столбик — 100% прошедших кадр насквозь; серым — остальные маршруты
@@ -277,14 +281,31 @@ function drawRoutes(g, w, h) {
   });
   zoneMarks(g, w, h, [...used]);
 }
+function pathDensity(list, W, H) {
+  // сколько разных путей прошло через каждую клетку W×H (путь считается в клетке один раз)
+  const acc = new Float32Array(W * H), seen = new Int32Array(W * H).fill(-1);
+  list.forEach((c, id) => { for (let i = 2; i < c.length; i += 2) {
+    const x0 = c[i - 2] * W, y0 = c[i - 1] * H, x1 = c[i] * W, y1 = c[i + 1] * H, n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))) + 1;
+    for (let k = 0; k <= n; k++) { const x = Math.floor(x0 + (x1 - x0) * k / n), y = Math.floor(y0 + (y1 - y0) * k / n);
+      if (x < 0 || y < 0 || x >= W || y >= H) continue; const j = y * W + x; if (seen[j] !== id) { seen[j] = id; acc[j]++; } } } });
+  return acc;
+}
 function drawPaths(g, w, h) {
-  g.lineWidth = 1.2;
-  D.paths.forEach((list, bi) => { if (!inRange(bi)) return; list.forEach(p => { if (p[0] !== 0) return;
+  // карта плотности путей: чем гуще, тем больше людей прошло; без выбора — один цвет, выбранные маршруты — их цветами
+  const groups = {};
+  D.paths.forEach((ps, bi) => { if (!inRange(bi)) return; ps.forEach(p => { if (p[0] !== 0) return;
     const k = p[2] >= 0 && p[3] >= 0 && p[2] !== p[3] ? p[2] + "-" + p[3] : null;
-    if (S.routes.size && !S.routes.has(k)) return;
-    const col = COLOR[k] || css("--mut"), [r, gg, b] = hexRgb(col.startsWith("#") ? col : "#71717a");
-    g.strokeStyle = `rgba(${r},${gg},${b},${COLOR[k] ? 0.35 : 0.18})`; const c = p[1];
-    g.beginPath(); for (let i = 0; i < c.length; i += 2) i ? g.lineTo(c[i] * w, c[i + 1] * h) : g.moveTo(c[i] * w, c[i + 1] * h); g.stroke(); }); });
+    if (S.routes.size && !S.routes.has(k)) return; const key = S.routes.size ? k : "all"; (groups[key] = groups[key] || []).push(p[1]); }); });
+  const W = 400, H = Math.round(W * h / w), layers = Object.entries(groups).map(([k, list]) => [k, pathDensity(list, W, H)]);
+  const all = layers.flatMap(([, acc]) => Array.from(acc).filter(v => v > 0)).sort((x, y) => x - y);
+  // контраст: редкие места (ниже 60-го процентиля) прозрачны — видны коридоры, где ходят чаще всего
+  const lo = Math.log1p(all[Math.floor(all.length * 0.6)] || 0), top = Math.max(Math.log1p(all[Math.floor(all.length * 0.995)] || 1) - lo, 1e-6);
+  layers.forEach(([k, acc]) => {
+    const off = document.createElement("canvas"); off.width = W; off.height = H; const o = off.getContext("2d"), im = o.createImageData(W, H);
+    const [r, gg, b] = hexRgb(k === "all" ? css("--acc") : COLOR[k]);
+    for (let j = 0; j < acc.length; j++) { if (!acc[j]) continue; const i = j * 4;
+      im.data[i] = r; im.data[i + 1] = gg; im.data[i + 2] = b; im.data[i + 3] = Math.round(235 * Math.min(1, Math.max(0, Math.log1p(acc[j]) - lo) / top) ** 0.9); }
+    o.putImageData(im, 0, 0); g.imageSmoothingEnabled = true; g.filter = `blur(${w / W * 0.6}px)`; g.drawImage(off, 0, 0, w, h); g.filter = "none"; });
 }
 function heat(g, w, h, cells, color, blur = 0) {
   const [gw, gh] = D.grid, off = document.createElement("canvas"); off.width = gw; off.height = gh;
@@ -328,7 +349,7 @@ function matrix() {
 function legend() {
   const el = document.getElementById("legend"), note = document.getElementById("layerNote");
   const notes = { routes: "Маршрут — человек вошёл в кадр в одной зоне и вышел в другой. Нажмите на стрелку или на маршрут ниже, чтобы смотреть только его.",
-    paths: "Пути пешеходов за выбранное время; цвет — маршрут.", stops: "Где люди стояли 5 секунд и дольше; яркость — остановок на квадратный метр.",
+    paths: "Пути пешеходов за выбранное время: чем гуще, тем больше людей там прошло. Выберите маршрут ниже — останутся только его пути, его цветом.", stops: "Где люди стояли 5 секунд и дольше; яркость — остановок на квадратный метр.",
     doors: "Доля зашедших из прошедших мимо входа.", access: `<span style="color:var(--acc)">Детские коляски</span> и <span style="color:#ea580c">кресла-коляски</span>: от входа в кадр до выхода.`,
     matrix: "Нажмите на число, чтобы выбрать маршрут." };
   note.innerHTML = notes[S.layer] || "";
