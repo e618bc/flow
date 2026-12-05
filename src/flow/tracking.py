@@ -74,6 +74,18 @@ class StitchConfig:
     # мелкие люди вдали: детектор их видит хуже, похожих рядом много — сшиваем только короткие разрывы
     small_h: float = 0.08  # «мелкий» — рамка ниже этой доли высоты кадра; 0 — правило выключено
     small_max_gap_s: float = 3.0  # подобрано в эксперименте 003 (tune.py)
+    # --- сшивание v2 (эксперимент 008); значения по умолчанию = прежнее поведение ---
+    defer_s: float = 0.0  # новый кусок ждёт столько секунд, решение по всем парам сразу; 0 — решать при рождении
+    symmetric: bool = False  # прогноз и потерянного вперёд, и нового куска назад (нужен defer_s > 0)
+    direction_veto: bool = False  # не сшивать, если оба явно движутся в разные стороны
+    ratio_margin: float = 0.0  # не сшивать, если второй кандидат хуже лучшего меньше чем на столько
+    no_stand_to_walk: bool = False  # стоявший на месте не продолжается сразу идущим куском
+    perspective: bool = False  # размер сравнивать с ожидаемым ростом в этом месте кадра (модель учится по трекам)
+    occlusion_cells: tuple[int, ...] = ()  # клетки сетки OCCLUSION_GRID, где стоят помехи (выучены по трекам камеры)
+    occlusion_max_gap_s: float = 10.0  # разрыв, который разрешён в клетках помех
+
+
+OCCLUSION_GRID = (32, 18)  # клетки по ширине и высоте кадра для зон помех
 
 
 @dataclass
@@ -130,6 +142,94 @@ def at_edge(p: TrackPoint, width: int, height: int, margin: float) -> bool:
     return p.x1 <= mx or p.y1 <= my or p.x2 >= width - mx or p.y2 >= height - my
 
 
+class Perspective:
+    """Ожидаемый рост человека по строке ступней: h ≈ a·y + b (доли кадра). Учится онлайн по трекам.
+
+    Замер на Бухаресте: h = 0,140·y + 0,038, медианная ошибка 8% (исследование фич). Модель нужна,
+    чтобы сравнивать размер рамки до и после разрыва с поправкой на то, что человек приблизился или ушёл.
+    """
+
+    MIN_SAMPLES, REFIT_EVERY = 300, 200
+
+    def __init__(self, height: int):
+        self.height = height
+        self.ys: list[float] = []
+        self.hs: list[float] = []
+        self.coef: tuple[float, float] | None = None
+        self._fitted_at = 0
+
+    def add(self, tr: Track, width: int) -> None:
+        pts = [p for p in tr.points if not at_edge(p, width, self.height, 0.01)]
+        if len(pts) < 10 or np.mean([p.conf for p in pts]) < 0.5:
+            return
+        for p in pts[:: max(1, len(pts) // 10)]:
+            self.ys.append(p.y2 / self.height)
+            self.hs.append(p.h / self.height)
+        if len(self.ys) >= self.MIN_SAMPLES and len(self.ys) - self._fitted_at >= self.REFIT_EVERY:
+            self._fit()
+
+    def _fit(self) -> None:
+        y, h = np.array(self.ys), np.array(self.hs)
+        keep = np.ones(len(y), bool)
+        for _ in range(3):  # МНК с отбрасыванием выбросов (сидящие, обрезанные рамки)
+            a, b = np.polyfit(y[keep], h[keep], 1)
+            pred = a * y + b
+            keep = np.abs(h - pred) < 0.25 * np.maximum(pred, 1e-3)
+        self.coef = (float(a), float(b)) if a > 0 and keep.mean() > 0.5 else None
+        self._fitted_at = len(self.ys)
+
+    def expected(self, foot_y: float) -> float | None:
+        if self.coef is None:
+            return None
+        a, b = self.coef
+        return max(a * foot_y / self.height + b, 0.01) * self.height
+
+
+def learn_occlusion(tracks: list[dict], min_events: int = 3, min_gap_s: float = 0.8,
+                    max_pair_gap_s: float = 10.0) -> tuple[int, ...]:
+    """Клетки помех по трекам камеры (записи tracks.jsonl): где детектор теряет человека.
+
+    События: (1) разрыв внутри трека дольше min_gap_s — человек пропал и нашёлся (трекер или сшиватель);
+    (2) трек кончился посреди кадра, а рядом через несколько секунд начался новый, похожий по месту
+    и размеру. Помеха — между пропажей и появлением. Клетка — помеха, если событий не меньше min_events.
+    """
+    gx, gy = OCCLUSION_GRID
+    counts = np.zeros(gx * gy, int)
+
+    def add(x0: float, y0: float, x1: float, y1: float) -> None:
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        counts[min(int(my * gy), gy - 1) * gx + min(int(mx * gx), gx - 1)] += 1
+
+    for t in tracks:
+        path = t["path"]
+        for a, b in zip(path, path[1:]):
+            if b[0] - a[0] >= min_gap_s and min(a[3], b[3]) >= 0.07:
+                add(a[1], a[2], b[1], b[2])
+    ends = [t for t in tracks if not t["disappear"]["at_edge"] and t["disappear"]["h"] >= 0.07]
+    starts = sorted((t for t in tracks if not t["appear"]["at_edge"] and t["appear"]["h"] >= 0.07),
+                    key=lambda t: t["t_start"])
+    for e in ends:
+        d = e["disappear"]
+        for s_ in starts:
+            gap = s_["t_start"] - e["t_end"]
+            if gap <= 0:
+                continue
+            if gap > max_pair_gap_s:
+                break
+            a = s_["appear"]
+            if math.hypot((a["x"] - d["x"]) * 16 / 9, a["y"] - d["y"]) < (d["h"] + a["h"]) / 2 * (1.0 + 0.5 * gap) \
+                    and abs(math.log(a["h"] / d["h"])) < 0.35:
+                add(d["x"], d["y"], a["x"], a["y"])
+                break
+    cells = set(int(i) for i in np.nonzero(counts >= min_events)[0])
+    grown = set(cells)
+    for c in cells:  # соседние клетки тоже: человек пропадает чуть раньше помехи
+        cx, cy = c % gx, c // gx
+        grown.update((cy + dy) * gx + cx + dx for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                     if 0 <= cx + dx < gx and 0 <= cy + dy < gy)
+    return tuple(sorted(grown))
+
+
 class PersonTracker:
     """Трекер плюс сшиватель. `update` принимает детекции людей кадра и возвращает законченные треки."""
 
@@ -139,6 +239,9 @@ class PersonTracker:
         self.byte = make_tracker(tracker)
         self.active: dict[int, Track] = {}  # наши треки, которые ещё могут продолжиться
         self.raw_to_track: dict[int, int] = {}  # у сшитого трека несколько номеров трекера
+        self.pending: set[int] = set()  # новые куски, по которым ещё не решили, чьё это продолжение
+        self.persp = Perspective(height)
+        self.occlusion = set(stitch.occlusion_cells)
         self._next_id = 1
         self.stats = {"stitched": 0, "raw_tracks": 0}
 
@@ -165,15 +268,121 @@ class PersonTracker:
             else:
                 new_raw.append((raw, point))
 
-        self._attach_new(t, new_raw, seen_tracks)
+        if self.st.defer_s > 0:
+            self._add_pending(new_raw)
+            self._resolve_pending(t)
+        else:
+            self._attach_new(t, new_raw, seen_tracks)
         return self._finalize(t)
 
     def flush(self) -> list[Track]:
         """Конец источника: отдать все незаконченные треки."""
+        if self.pending:
+            self._resolve_pending(math.inf)
         done = list(self.active.values())
         self.active.clear()
         self.raw_to_track.clear()
         return done
+
+    # --- сшивание v2: отложенное решение ---
+
+    def _add_pending(self, new_raw: list[tuple[int, TrackPoint]]) -> None:
+        self.stats["raw_tracks"] += len(new_raw)
+        for raw, point in new_raw:
+            track = Track(self._next_id)
+            self._next_id += 1
+            self.active[track.track_id] = track
+            track.raw_ids.append(raw)
+            track.points.append(point)
+            self.raw_to_track[raw] = track.track_id
+            if self.st.enabled and not at_edge(point, self.width, self.height, self.st.edge_margin):
+                self.pending.add(track.track_id)
+
+    def _resolve_pending(self, t: float) -> None:
+        ready = [self.active[tid] for tid in self.pending
+                 if t - self.active[tid].first.t >= self.st.defer_s - 1e-9 or self.active[tid].last.t < t]
+        if not ready:
+            return
+        cands = [tr for tid, tr in self.active.items() if tid not in self.pending
+                 and not at_edge(tr.last, self.width, self.height, self.st.edge_margin)]
+        if cands:
+            cost = np.array([[self._pair_cost(lost, new.points) for lost in cands] for new in ready])
+            finite = np.where(np.isfinite(cost), cost, 1e9)
+            rows, cols = linear_sum_assignment(finite)
+            for i, j in zip(rows, cols):
+                if not np.isfinite(cost[i, j]):
+                    continue
+                if self.st.ratio_margin > 0:  # второй кандидат почти так же хорош — двое рядом, не угадываем
+                    alt = min(np.min(np.delete(cost[i], j), initial=np.inf), np.min(np.delete(cost[:, j], i), initial=np.inf))
+                    if alt - cost[i, j] < self.st.ratio_margin:
+                        continue
+                self._merge(cands[j], ready[i])
+        for tr in ready:
+            self.pending.discard(tr.track_id)
+
+    def _merge(self, lost: Track, new: Track) -> None:
+        lost.stitch_gaps.append(new.first.t - lost.last.t)
+        lost.points.extend(new.points)
+        lost.raw_ids.extend(new.raw_ids)
+        lost.objects.update(new.objects)
+        for raw in new.raw_ids:
+            self.raw_to_track[raw] = lost.track_id
+        del self.active[new.track_id]
+        self.stats["stitched"] += 1
+
+    @staticmethod
+    def _head_velocity(points: list[TrackPoint], window_s: float) -> tuple[float, float] | None:
+        head = [p for p in points if p.t <= points[0].t + window_s]
+        if len(head) < 2 or head[-1].t - head[0].t < 1e-3:
+            return None
+        (x0, y0), (x1, y1) = head[0].foot, head[-1].foot
+        dt = head[-1].t - head[0].t
+        return (x1 - x0) / dt, (y1 - y0) / dt
+
+    def _pair_cost(self, lost: Track, new: list[TrackPoint]) -> float:
+        """Стоимость «новый кусок — продолжение потерянного»; inf — точно нет. Для отложенного решения."""
+        p0 = new[0]
+        gap = p0.t - lost.last.t
+        if gap <= 0 or gap > self._max_gap(lost):
+            return math.inf
+        h_lost = float(np.median([p.h for p in lost.points[-3:]]))
+        h_new = float(np.median([p.h for p in new[:3]]))
+        size = math.log(max(h_new, 1.0) / max(h_lost, 1.0))
+        if self.st.perspective:
+            e0, e1 = self.persp.expected(lost.last.y2), self.persp.expected(p0.y2)
+            if e0 and e1:
+                size -= math.log(e1 / e0)  # человек приблизился или ушёл — рамка и должна была измениться
+        size = abs(size)
+        if size > self.st.max_log_size_ratio:
+            return math.inf
+        vx, vy = lost.velocity(self.st.velocity_window_s, self.st.max_speed)
+        fx, fy = lost.last.foot
+        px, py = p0.foot
+        h_ref = max((h_lost + h_new) / 2 if self.st.symmetric else h_lost, 1.0)
+        dist = math.hypot(px - (fx + vx * gap), py - (fy + vy * gap))
+        vn = self._head_velocity(new, self.st.velocity_window_s)
+        if self.st.symmetric and vn is not None:  # и новый кусок назад к моменту пропажи
+            dist = (dist + math.hypot(fx - (px - vn[0] * gap), fy - (py - vn[1] * gap))) / 2
+        dist /= h_ref
+        gate = self.st.gate_base + self.st.gate_per_s * gap
+        if dist > gate:
+            return math.inf
+        if vn is not None:
+            speed_lost, speed_new = math.hypot(vx, vy) / h_ref, math.hypot(*vn) / h_ref
+            if self.st.direction_veto and speed_lost > 0.3 and speed_new > 0.3 and vx * vn[0] + vy * vn[1] < 0:
+                return math.inf
+            if self.st.no_stand_to_walk and speed_new > 0.4 and self._stood(lost):
+                return math.inf
+        return dist / gate + size + 0.1 * gap
+
+    def _stood(self, tr: Track, window_s: float = 2.0) -> bool:
+        tail = [p for p in tr.points if p.t >= tr.last.t - window_s]
+        if len(tail) < 3 or tail[-1].t - tail[0].t < window_s * 0.8:
+            return False
+        xs, ys = [p.foot[0] for p in tail], [p.foot[1] for p in tail]
+        return max(max(xs) - min(xs), max(ys) - min(ys)) < 0.2 * tr.last.h
+
+    # --- прежнее сшивание: решение в момент рождения нового куска ---
 
     def _attach_new(self, t: float, new_raw: list[tuple[int, TrackPoint]], seen: set[int]) -> None:
         self.stats["raw_tracks"] += len(new_raw)
@@ -214,6 +423,12 @@ class PersonTracker:
     def _max_gap(self, tr: Track) -> float:
         if self.st.small_h > 0 and tr.last.h < self.st.small_h * self.height:
             return min(self.st.small_max_gap_s, self.st.max_gap_s)
+        if self.occlusion:
+            gx, gy = OCCLUSION_GRID
+            fx, fy = tr.last.foot
+            cell = min(int(fy / self.height * gy), gy - 1) * gx + min(int(fx / self.width * gx), gx - 1)
+            if cell in self.occlusion:
+                return max(self.st.occlusion_max_gap_s, self.st.max_gap_s)
         return self.st.max_gap_s
 
     def _stitch_cost(self, lost: Track, p: TrackPoint) -> float:
@@ -233,9 +448,16 @@ class PersonTracker:
         return dist / gate + size + 0.1 * gap
 
     def _finalize(self, t: float) -> list[Track]:
-        done = [tr for tr in self.active.values() if t - tr.last.t > self.st.max_gap_s]
+        if self.st.defer_s > 0 or self.occlusion:  # у каждого трека свой предел ожидания
+            done = [tr for tid, tr in self.active.items() if tid not in self.pending
+                    and t - tr.last.t > max(self._max_gap(tr), self.st.max_gap_s if not self.occlusion else 0)
+                    + self.st.defer_s]
+        else:
+            done = [tr for tr in self.active.values() if t - tr.last.t > self.st.max_gap_s]
         for tr in done:
             del self.active[tr.track_id]
             for raw in tr.raw_ids:
                 self.raw_to_track.pop(raw, None)
+            if self.st.perspective:
+                self.persp.add(tr, self.width)
         return done
