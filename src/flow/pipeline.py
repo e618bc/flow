@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from flow.attributes import associate, summarize
-from flow.detection import COCO_CLASSES, PERSON, Detections, Detector
+from flow.detection import COCO_CLASSES, Detections, Detector, pedestrians
 from flow.sources import read_frames
 from flow.tracking import PersonTracker, StitchConfig, Track, TrackerConfig, at_edge
 
@@ -72,7 +72,7 @@ def track_record(tr: Track, width: int, height: int, margin: float) -> dict:
 
 def track_frame(tracker: PersonTracker, t: float, dets: Detections) -> list[Track]:
     """Один кадр: люди — в трекер, объекты (велосипед, зонт…) — к людям. Возвращает законченные треки."""
-    done = tracker.update(t, dets.select(dets.cls == PERSON))
+    done = tracker.update(t, pedestrians(dets))
     visible = {tid: tr.last for tid, tr in tracker.active.items() if tr.last.t == t}
     for tid, labels in associate(visible, dets).items():
         tracker.active[tid].objects.update(labels)

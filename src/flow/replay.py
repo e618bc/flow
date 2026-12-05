@@ -9,13 +9,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from flow.detection import PERSON, Detections
+from flow.detection import PERSON, Detections, pedestrians
 from flow.tracking import PersonTracker, StitchConfig, Track, TrackerConfig
 
 
-def load_person_frames(run_dir: Path, min_conf: float = 0.1) -> tuple[list[tuple[float, Detections]], tuple[int, int]]:
-    """Кадры прогона только с людьми — для подбора трекера и сшивания."""
-    return load_frames(run_dir, min_conf, person_only=True)
+def load_person_frames(run_dir: Path, min_conf: float = 0.1, drop_in_vehicles: bool = True
+                       ) -> tuple[list[tuple[float, Detections]], tuple[int, int]]:
+    """Кадры прогона только с пешеходами (без сидящих в машинах) — для подбора трекера и сшивания."""
+    frames, size = load_frames(run_dir, min_conf, person_only=False)
+    return [(t, pedestrians(d, drop_in_vehicles)) for t, d in frames], size
 
 
 def load_frames(run_dir: Path, min_conf: float = 0.1,
