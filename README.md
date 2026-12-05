@@ -71,7 +71,19 @@ uv run flow analyze --camera bucharest_victoriei --sample-minutes 10 --order spr
 uv run flow live "https://www.youtube.com/watch?v=cHvDpDOX3aM" --camera data/cameras/kabukicho2
 ```
 
-Откроется http://localhost:8001. Источник — трансляция YouTube, `rtsp://…` с IP-камеры, поток `.m3u8` или видеофайл (читается в темпе реального времени, как камера). Канал Кабукитё начинает новую трансляцию каждые 12 часов (в 06:00 и 18:00 по Токио); ссылка на текущую — строка с `is_live` и «Kabukicho Live Camera Stream 2»:
+Российская камера с пешеходами — Невский проспект в Петербурге (камера «Фонтанки», круглосуточно):
+
+```
+uv run flow live "https://www.youtube.com/watch?v=fUsJZTHeZn4"
+```
+
+Откроется http://localhost:8001. Источник — трансляция YouTube, `rtsp://…` с IP-камеры, поток `.m3u8`, видеофайл (читается в темпе реального времени, как камера) или **экран**. Экран нужен, когда сайт показывает камеру только в своём плеере (например, камеры kgd.ru): открываем трансляцию в браузере, а система разбирает этот участок экрана — видит то же, что человек. `screen` — весь основной экран, `screen:2` — второй монитор, `screen:X,Y,ШИРИНА,ВЫСОТА` — участок в пикселях:
+
+```
+uv run flow live "screen:0,120,1280,720"
+```
+
+Проверено на Windows не было; на Linux под Wayland захват экрана даёт чёрную картинку (ограничение Wayland), под X11 и на Windows работает библиотека `mss`. Канал Кабукитё начинает новую трансляцию каждые 12 часов (в 06:00 и 18:00 по Токио); ссылка на текущую — строка с `is_live` и «Kabukicho Live Camera Stream 2»:
 
 ```
 uvx --from "yt-dlp[default,deno]" yt-dlp --flat-playlist --playlist-end 4 --print "%(id)s %(live_status)s %(title)s" https://www.youtube.com/channel/UChKERpE7Um0Uq1btm_a9g5A/streams

@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> None:
     ca.add_argument("--camera", type=Path, required=True, help="папка камеры (data/cameras/ИМЯ) — туда ляжет calibration.json")
 
     lv = sub.add_parser("live", help="живой поток в реальном времени: страница с картинкой и счётчиками (localhost)")
-    lv.add_argument("uri", help="трансляция YouTube, rtsp://…, поток .m3u8 или видеофайл (читается в темпе реального времени)")
+    lv.add_argument("uri", help="трансляция YouTube, rtsp://…, поток .m3u8, видеофайл (в темпе реального времени) или экран: screen, screen:2, screen:X,Y,W,H — окно браузера с трансляцией сайта")
     lv.add_argument("--camera", type=Path, default=None, help="папка камеры в папке данных (data/cameras/ИМЯ) — название и зоны, найденные по её статистике")
     lv.add_argument("--fps", type=float, default=5.0, help="сколько кадров в секунду анализировать (не больше)")
     lv.add_argument("--weights", default=DEFAULT_WEIGHTS, help="веса детектора; скачаются сами, если их нет")

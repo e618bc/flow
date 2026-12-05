@@ -191,3 +191,16 @@ def test_resolve_camera_falls_back_to_preset_by_name(tmp_path, monkeypatch):
     assert c is None
     c = resolve_camera(tmp_path / "nowhere" / "kabukicho2")
     assert c is not None and (c / "camera.json").exists()
+
+
+def test_screen_source_spec():
+    import pytest
+
+    from flow.sources import is_screen, parse_screen
+
+    assert is_screen("screen") and is_screen("screen:0,100,960,540") and not is_screen("screens.mp4")
+    assert parse_screen("screen") == (1, None)
+    assert parse_screen("screen:2") == (2, None)
+    assert parse_screen("screen:0, 100, 960, 540") == (1, (0, 100, 960, 540))
+    with pytest.raises(ValueError):
+        parse_screen("screen:1,2,3")

@@ -40,7 +40,7 @@ import numpy as np
 from flow.aggregate import FAR_H, Zones
 from flow.pipeline import MIN_TRACK_POINTS, track_frame, track_record
 from flow.render import OverlayPainter, draw_zones
-from flow.sources import read_frames
+from flow.sources import is_screen, read_frames, screen_frames
 from flow.tracking import PersonTracker, StitchConfig, Track, TrackerConfig
 
 ASSETS = Path(__file__).parent / "assets"
@@ -389,7 +389,7 @@ class FrameSource:
 
     def __init__(self, uri: str, sample_fps: float):
         self.uri, self.sample_fps = uri, sample_fps
-        self.is_file = Path(uri).exists()
+        self.is_file = Path(uri).exists() and not is_screen(uri)
         self.latest = Latest()
         self.status = "подключение к источнику"
         self.finished = threading.Event()
@@ -406,6 +406,8 @@ class FrameSource:
         self._thread.start()
 
     def _open(self) -> str | HlsStream:
+        if is_screen(self.uri):
+            return self.uri
         url = resolve_youtube(self.uri) if is_youtube(self.uri) else self.uri
         return HlsStream(url) if is_hls(url) else url
 
@@ -436,7 +438,8 @@ class FrameSource:
         clock = PlayoutClock()
         cap_anchor, epoch, n = None, -1, 0
         try:
-            with contextlib.closing(read_frames(src, self.sample_fps)) as frames:
+            reader = screen_frames(src, self.sample_fps) if is_screen(src) else read_frames(src, self.sample_fps)
+            with contextlib.closing(reader) as frames:
                 for f in frames:
                     if self.stop.is_set():
                         break
@@ -759,7 +762,7 @@ def serve(uri: str, camera: Path | None, fps: float, imgsz: tuple[int, int], wei
             time.sleep(10)
             snap = session.snapshot()
             print(f"{datetime.now():%H:%M:%S}  {snap['status']}  кадр/с {snap['fps']}  задержка {snap['latency_s']} с"
-                  f"  от съёмки {snap['live_lag_s']} с  в кадре {snap['in_frame']}  прошли {snap['passed']}", flush=True)
+                  f"  от съёмки {snap['live_lag_s'] if snap['live_lag_s'] is not None else '—'} с  в кадре {snap['in_frame']}  прошли {snap['passed']}", flush=True)
     except KeyboardInterrupt:
         pass
     session.stop.set()
