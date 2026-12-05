@@ -64,6 +64,29 @@ def prepare_models() -> None:
     load_model()
 
 
+def download_day(data: Path) -> Path:
+    """Готовая статистика 17 часов камеры Кабукитё (04.12.2026, 07:00–24:00, по 10 минут в час) —
+    чтобы посмотреть сутки в приложении без многочасового расчёта."""
+    import zipfile
+
+    cameras = data / "cameras"
+    target = cameras / "kabukicho2_day"
+    if (target / "stats.json").exists():
+        print(f"Уже есть: {target}", flush=True)
+    else:
+        archive = data / "videos" / "kabukicho2_day.zip"
+        print("Скачиваю готовую статистику суток (1,4 МБ) с GitHub…", flush=True)
+        try:
+            fetch(f"{RELEASE}/kabukicho2_day.zip", archive)
+        except (urllib.error.URLError, OSError) as e:
+            sys.exit(f"Не удалось скачать ({e}). Попробуйте ещё раз.")
+        cameras.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(cameras)
+    print("Готово. Открыть приложение: uv run flow app", flush=True)
+    return target
+
+
 def download(data: Path, minutes: int = 20, youtube: bool = False) -> Path:
     name = clip_name(minutes)
     out = data / "videos" / name

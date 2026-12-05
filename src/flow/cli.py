@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> None:
     dl = sub.add_parser("download", help="скачать тестовое видео (Токио, Кабукитё) и заранее подготовить модели")
     dl.add_argument("--minutes", type=int, default=20, choices=(20, 5), help="длина ролика: 20 (по умолчанию) или 5 минут")
     dl.add_argument("--youtube", action="store_true", help="взять тот же кусок из записи на YouTube, а не с GitHub")
+    dl.add_argument("--day", action="store_true", help="вместо видео — готовая статистика 17 часов Кабукитё, посчитанная заранее")
     dl.add_argument("--data", type=Path, default=None, help="папка данных (по умолчанию data или $FLOW_DATA)")
 
     a = sub.add_parser("analyze", help="всё от видео до статистики: обработать, посчитать, собрать stats.json")
@@ -123,7 +124,12 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "download":
         from flow.download import download
 
-        download(args.data or default_data(), args.minutes, args.youtube)
+        if args.day:
+            from flow.download import download_day
+
+            download_day(args.data or default_data())
+        else:
+            download(args.data or default_data(), args.minutes, args.youtube)
         return
     if args.command == "analyze":
         from flow.analyze import analyze

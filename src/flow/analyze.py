@@ -306,7 +306,7 @@ def analyze(source: str | None, camera: str | None, data: Path, title: str | Non
     say(f"\nГотово. Статистика: {cam.file('stats.json')}")
     if todo:
         video_s = sum(c.duration_s or 0 for c in todo)
-        per_min = f" ({t_total / video_s:.1f} мин обработки на минуту видео)" if video_s else ""
+        per_min = f" ({t_total / video_s:.1f} мин обработки на минуту видео)".replace(".", ",") if video_s else ""
         say(f"Время обработки: {minutes(t_total)} на {minutes(video_s)} видео{per_min}. "
             f"Распознавание и треки — {minutes(t_track)}, второй этап, калибровка и статистика — "
             f"{minutes(t_total - t_track)}.")
