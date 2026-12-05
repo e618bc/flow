@@ -751,7 +751,7 @@ def serve(uri: str, camera: Path | None, fps: float, imgsz: tuple[int, int], wei
 
 PAGE = r"""<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flow: живой поток</title>
+<title>Тропа: живой поток</title>
 <style>
 @font-face{font-family:Manrope;font-weight:200 800;font-display:block;src:url(data:font/woff2;base64,__FONT_LATIN__) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:Manrope;font-weight:200 800;font-display:block;src:url(data:font/woff2;base64,__FONT_CYRILLIC__) format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
@@ -787,7 +787,7 @@ aside{display:grid;gap:2px;align-content:start;overflow:auto}
 .meta{color:var(--z500);font-size:11px;background:var(--z900);padding:10px 14px}
 .empty{color:var(--z500)}
 </style></head><body><div class="wrap">
-<header><div class="brand">Flow</div><div class="cam" id="title"></div><div class="sub" id="source"></div><div id="status"></div></header>
+<header><div class="brand">Тропа</div><div class="cam" id="title"></div><div class="sub" id="source"></div><div id="status"></div></header>
 <main>
 <div class="view"><img id="video" src="/frame.jpg" alt="кадр камеры с разметкой"></div>
 <aside>

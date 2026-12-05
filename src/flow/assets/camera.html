@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flow</title>
+<title>Тропа</title>
 <style>
 @font-face{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,__FONT_LATIN__) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2212}
 @font-face{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,__FONT_CYRILLIC__) format("woff2");unicode-range:U+0400-045F}
@@ -110,7 +110,7 @@ const routeOk = t => !S.routes.size || S.routes.has(routeKey(t));
 // --- шапка ---
 function header() {
   const cam = D.camera;
-  document.title = "Flow — " + cam.title;
+  document.title = "Тропа — " + cam.title;
   document.getElementById("back").innerHTML = icon("chevron-left") + "Все камеры";
   document.getElementById("title").textContent = cam.title;
   const t0 = new Date(D.period.start), months = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
