@@ -1,24 +1,25 @@
 {
  "calibration": {
   "aspect": 1.7777777777777777,
-  "F": 2.2312018665129734,
-  "theta": 0.2879793265790644,
-  "C": 9.106133636900037,
+  "F": 2.304747601086215,
+  "theta": 0.2792526803190927,
+  "C": 9.135279954094287,
   "person_m": 1.7,
-  "theta_deg": 16.5,
+  "theta_deg": 16.0,
   "horizon_y": -0.161
  },
  "check": {
   "height_fit_median_rel_error": 0.043,
-  "segments": 4182,
-  "lateral_vs_depth_log_gap": -0.005,
+  "segments": 3356,
+  "segments_min_h": 0.081,
+  "lateral_vs_depth_log_gap": -0.01,
   "at_grid_edge": false,
-  "walk_speed_median": 1.19,
-  "walk_speed_p15": 1.01,
+  "walk_speed_median": 1.18,
+  "walk_speed_p15": 1.02,
   "camera": {
    "height_m": 9.1,
-   "tilt_deg": 16.5,
-   "focal_frame_heights": 2.23
+   "tilt_deg": 16.0,
+   "focal_frame_heights": 2.3
   }
  },
  "runs": [

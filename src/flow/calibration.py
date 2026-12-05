@@ -22,6 +22,7 @@ import numpy as np
 PERSON_M = 1.70  # средний рост взрослого в обуви, м — допущение; ошибка в нём даёт такую же ошибку в метрах
 WINDOW_S = 2.0  # скорость — по смещению за 2 с: дрожание рамки на 5 к/с почти не влияет
 MIN_H = 0.05  # точки с человеком мельче — не используем (рамка неточна)
+SEG_MIN_H = 0.10  # для скорости — только близкие люди: вдали ошибка строки ступней раздувает глубину (замер 010)
 F_GRID = np.geomspace(0.4, 4.0, 72)
 
 
@@ -77,10 +78,10 @@ def fit_pose(v: np.ndarray, h: np.ndarray, F: float, P: float) -> tuple[float, f
     return best
 
 
-def usable(p: list[float]) -> bool:
+def usable(p: list[float], min_h: float = MIN_H) -> bool:
     """Точка трека, где рамка не обрезана краем кадра и человек не слишком мелкий."""
     _, x, y, h = p[:4]
-    return h >= MIN_H and 0.02 < x < 0.98 and y < 0.985 and y - h > 0.01
+    return h >= min_h and 0.02 < x < 0.98 and y < 0.985 and y - h > 0.01
 
 
 def height_samples(tracks: list[dict], per_track: int = 20) -> tuple[np.ndarray, np.ndarray]:
@@ -96,13 +97,13 @@ def height_samples(tracks: list[dict], per_track: int = 20) -> tuple[np.ndarray,
     return np.array(vs), np.array(hs)
 
 
-def walk_segments(tracks: list[dict], window_s: float = WINDOW_S) -> np.ndarray:
+def walk_segments(tracks: list[dict], window_s: float = WINDOW_S, min_h: float = SEG_MIN_H) -> np.ndarray:
     """Пары точек трека через ~window_s, где человек идёт: [x0, y0, x1, y1, dt]."""
     out = []
     for tr in tracks:
         if tr.get("mode", "walking") != "walking":
             continue
-        pts = [p for p in tr["path"] if usable(p)]
+        pts = [p for p in tr["path"] if usable(p, min_h)]
         j = 0
         for p in pts:
             while j < len(pts) and pts[j][0] - p[0] < window_s:
@@ -132,7 +133,8 @@ def speeds(cal: Calibration, seg: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def fit(tracks: list[dict], aspect: float, person_m: float = PERSON_M) -> tuple[Calibration, dict]:
     """Калибровка по трекам камеры и отчёт с проверками."""
     v_h, h = height_samples(tracks)
-    seg = walk_segments(tracks)
+    seg_min_h = min(SEG_MIN_H, float(np.median(h)))  # высокая камера: все люди мелкие — берём крупную половину
+    seg = walk_segments(tracks, min_h=seg_min_h)
     if len(seg) < 40:
         raise ValueError(f"мало участков ходьбы: {len(seg)}")
     best = None
@@ -155,6 +157,7 @@ def fit(tracks: list[dict], aspect: float, person_m: float = PERSON_M) -> tuple[
     report = {
         "height_fit_median_rel_error": round(err, 3),
         "segments": int(len(seg)),
+        "segments_min_h": round(seg_min_h, 3),
         "lateral_vs_depth_log_gap": round(gap, 3),
         "at_grid_edge": cal.F in (float(F_GRID[0]), float(F_GRID[-1])),
         "walk_speed_median": round(float(np.median(v)), 2),
@@ -167,7 +170,7 @@ def fit(tracks: list[dict], aspect: float, person_m: float = PERSON_M) -> tuple[
 
 def track_speed(path: list[list[float]], cal: Calibration, window_s: float = WINDOW_S) -> float | None:
     """Медианная скорость трека на участках ходьбы, м/с; None — если трек слишком короткий или стоял."""
-    seg = walk_segments([{"path": path}], window_s)
+    seg = walk_segments([{"path": path}], window_s, MIN_H)
     if len(seg) < 2:
         return None
     v, _ = speeds(cal, seg)
