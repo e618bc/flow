@@ -142,5 +142,10 @@
         ]
       ]
     }
-  ]
+  ],
+  "location": {
+    "lat": 44.443,
+    "lon": 26.097,
+    "tz": "Europe/Bucharest"
+  }
 }

@@ -71,6 +71,8 @@ def build(run_dirs: list[Path], out: Path, camera_dir: Path | None = None) -> Pa
     scene = camera_dir / "scene.png" if camera_dir is not None else None
     agg = aggregate(run_dirs, camera.get("name", ""), scene, camera.get("zones"))
     agg["camera"].update(camera)
+    weather = camera_dir / "weather.json" if camera_dir is not None else None
+    agg["weather"] = json.loads(weather.read_text(encoding="utf-8")) if weather is not None and weather.exists() else None
     summaries = [json.loads((d / "summary.json").read_text(encoding="utf-8")) for d in run_dirs if (d / "summary.json").exists()]
     agg["method"] = {"detector": summaries[0].get("detector"), "device": summaries[0].get("device"),
                      "fps": summaries[0].get("fps"), "stitched": sum(s.get("stitched", 0) for s in summaries),
@@ -184,13 +186,26 @@ function header() {
   const d = s.toLocaleDateString("ru-RU", {day:"numeric", month:"long", year:"numeric"});
   const tm = x => x.toLocaleTimeString("ru-RU", {hour:"2-digit", minute:"2-digit"});
   const h = p.observed_s / 3600;
-  document.getElementById("period").textContent = `${d}, ${tm(s)}–${tm(e)} · наблюдали ${h >= 1 ? fmt(h) + " ч" : Math.round(p.observed_s / 60) + " мин"}`;
+  let w = "";
+  if (D.weather) {
+    const hrs = D.weather.hourly.filter(x => x.time >= p.start.slice(0, 13) && x.time <= p.end.slice(0, 16));
+    if (hrs.length) {
+      const t = hrs.map(x => x.temp), pr = hrs.reduce((a, x) => a + x.precip, 0), day = D.weather.daily.find(x => x.date === p.start.slice(0, 10));
+      const deg = v => (v > 0 ? "+" : "") + Math.round(v) + " °C";
+      w = ` · ${pr > 0.1 ? "осадки " + pr.toFixed(1) + " мм" : "без осадков"}, ${Math.min(...t) === Math.max(...t) ? deg(t[0]) : deg(Math.min(...t)) + "…" + deg(Math.max(...t))}` +
+          (day ? `, восход ${day.sunrise.slice(11)}, закат ${day.sunset.slice(11)}` : "");
+    }
+  }
+  document.getElementById("period").textContent = `${d}, ${tm(s)}–${tm(e)} · наблюдали ${h >= 1 ? fmt(h) + " ч" : Math.round(p.observed_s / 60) + " мин"}${w}`;
 }
+// интервал полный, если наблюдали не меньше половины обычного: при выборке «10 минут в час» обычное — 10 минут
+const TYPICAL_OBS = Math.max(...D.bins.map(b => b.observed_s), 1), isFull = b => b.observed_s >= 0.5 * TYPICAL_OBS;
+const WX = b => D.weather ? D.weather.hourly.find(x => x.time === b.start.slice(0, 13) + ":00") : null;
 
 function kpis() {
   const all = D.tracks.filter(t => binOn(t[0]));
   const walk = all.filter(t => t[1] === 0), h = obsH();
-  const full = b => b.observed_s >= 0.5 * D.period.bin_s;  // неполные интервалы дают шумную интенсивность
+  const full = b => isFull(b);  // неполные интервалы дают шумную интенсивность
   const peak = D.bins.reduce((m, b) => full(b) && (b.per_hour.walking ?? -1) > (m ? m.v : -1) ? {v:b.per_hour.walking, l:b.label} : m, null);
   const stops = D.stops.filter(s => binOn(s[3])).length;
   const road = walk.filter(t => t[7] != null && t[7] >= 0.3).length;
@@ -308,11 +323,16 @@ function odPairs(tr) {
 
 function timeline() {
   const svg = document.getElementById("timeline"), W = svg.clientWidth, H = 150, pad = 18, n = D.bins.length;
-  const bw = (W - 4) / n, vals = D.bins.map(b => b.observed_s >= 0.5 * D.period.bin_s ? (b.counts.walking + b.counts.bicycle + b.counts.motorcycle) * 3600 / b.observed_s : 0);
+  const bw = (W - 4) / n, vals = D.bins.map(b => isFull(b) ? (b.counts.walking + b.counts.bicycle + b.counts.motorcycle) * 3600 / b.observed_s : 0);
   const mx = Math.max(...vals, 1);
   let out = "";
+  D.bins.forEach((b, i) => {  // ночь (по Open-Meteo) — тёмная подложка
+    const wx = WX(b);
+    if (wx && !wx.is_day) out += `<rect x="${2 + i * bw}" y="0" width="${bw}" height="${H - pad}" fill="#000" opacity="0.35"/>`;
+    if (wx && wx.precip > 0) out += `<rect x="${2 + i * bw}" y="0" width="${bw}" height="3" fill="#38bdf8"/>`;
+  });
   D.bins.forEach((b, i) => {
-    const part = b.observed_s < 0.5 * D.period.bin_s, x = 2 + i * bw, on = binOn(i), a = (on ? 1 : 0.28) * (part ? 0.35 : 1), k = b.observed_s ? 3600 / b.observed_s : 0;
+    const part = !isFull(b), x = 2 + i * bw, on = binOn(i), a = (on ? 1 : 0.28) * (part ? 0.35 : 1), k = b.observed_s ? 3600 / b.observed_s : 0;
     let y = H - pad;
     if (part) { out += `<rect x="${x + 1}" y="${H - pad - 2}" width="${Math.max(bw - 2, 1)}" height="2" fill="#3f3f46"/>`; }
     else [["walking", "#fafafa"], ["bicycle", "#38bdf8"], ["motorcycle", "#fbbf24"]].forEach(([m, c]) => {
@@ -323,7 +343,9 @@ function timeline() {
     out += `<rect x="${x}" y="0" width="${bw}" height="${H}" fill="transparent" data-i="${i}" style="cursor:pointer"><title>${b.label}: ${fmt(b.per_hour.walking)} пешеходов в час, наблюдали ${Math.round(b.observed_s / 60)} мин</title></rect>`;
   });
   const every = Math.ceil(n / 8);
-  D.bins.forEach((b, i) => { if (i % every === 0) out += `<text x="${2 + i * bw + 1}" y="${H - 4}">${b.label}</text>`; });
+  D.bins.forEach((b, i) => { if (i % every !== 0) return;
+    const wx = D.period.bin_s >= 3600 ? WX(b) : null, t = wx ? ` ${wx.temp > 0 ? "+" : ""}${Math.round(wx.temp)}°` : "";
+    out += `<text x="${2 + i * bw + 1}" y="${H - 4}">${b.label}<tspan style="fill:#71717a">${t}</tspan></text>`; });
   out += `<text x="${W - 2}" y="10" text-anchor="end">${fmt(mx)}</text>`;
   svg.innerHTML = out;
   svg.querySelectorAll("rect[data-i]").forEach(r => r.onclick = ev => {
@@ -341,7 +363,7 @@ function directions() {
   const s = document.getElementById("dirSplit");
   s.innerHTML = tr.length ? `<div style="width:${100 * down / tr.length}%;background:#fafafa;color:#09090b">к камере ${pct(down, tr.length)}</div><div style="width:${100 * up / tr.length}%;background:#52525b">от камеры ${pct(up, tr.length)}</div>` : "";
   const svg = document.getElementById("dirChart"), W = svg.clientWidth, H = 90, mid = H / 2, n = D.bins.length, bw = (W - 4) / n;
-  const per = D.bins.map((b, i) => { if (b.observed_s < 0.5 * D.period.bin_s) return [0, 0]; const t = D.tracks.filter(x => x[0] === i && x[1] === 0); const d = t.filter(x => x[5] > x[3]).length; const k = 3600 / b.observed_s; return [d * k, (t.length - d) * k]; });
+  const per = D.bins.map((b, i) => { if (!isFull(b)) return [0, 0]; const t = D.tracks.filter(x => x[0] === i && x[1] === 0); const d = t.filter(x => x[5] > x[3]).length; const k = 3600 / b.observed_s; return [d * k, (t.length - d) * k]; });
   const mx = Math.max(1, ...per.flat());
   let out = `<rect x="0" y="${mid}" width="${W}" height="1" fill="#3f3f46"/>`;
   per.forEach(([d, u], i) => { const x = 2 + i * bw, a = binOn(i) ? 1 : 0.28;

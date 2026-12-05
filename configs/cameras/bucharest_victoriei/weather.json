@@ -1,0 +1,185 @@
+{
+ "source": "Open-Meteo",
+ "location": {
+  "lat": 44.443,
+  "lon": 26.097,
+  "tz": "Europe/Bucharest"
+ },
+ "hourly": [
+  {
+   "time": "2026-12-04T00:00",
+   "temp": -4.5,
+   "precip": 0.0,
+   "cloud": 0,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T01:00",
+   "temp": -4.8,
+   "precip": 0.0,
+   "cloud": 11,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T02:00",
+   "temp": -5.4,
+   "precip": 0.0,
+   "cloud": 67,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T03:00",
+   "temp": -5.5,
+   "precip": 0.0,
+   "cloud": 84,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T04:00",
+   "temp": -5.4,
+   "precip": 0.0,
+   "cloud": 83,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T05:00",
+   "temp": -5.3,
+   "precip": 0.0,
+   "cloud": 49,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T06:00",
+   "temp": -5.4,
+   "precip": 0.0,
+   "cloud": 100,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T07:00",
+   "temp": -4.8,
+   "precip": 0.0,
+   "cloud": 94,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T08:00",
+   "temp": -4.5,
+   "precip": 0.0,
+   "cloud": 93,
+   "is_day": 1
+  },
+  {
+   "time": "2026-12-04T09:00",
+   "temp": -4.0,
+   "precip": 0.0,
+   "cloud": 97,
+   "is_day": 1
+  },
+  {
+   "time": "2026-12-04T10:00",
+   "temp": -3.2,
+   "precip": 0.0,
+   "cloud": 68,
+   "is_day": 1
+  },
+  {
+   "time": "2026-12-04T11:00",
+   "temp": -1.5,
+   "precip": 0.0,
+   "cloud": 24,
+   "is_day": 1
+  },
+  {
+   "time": "2026-12-04T12:00",
+   "temp": -0.5,
+   "precip": 0.0,
+   "cloud": 0,
+   "is_day": 1
+  },
+  {
+   "time": "2026-12-04T13:00",
+   "temp": 0.4,
+   "precip": 0.0,
+   "cloud": 0,
+   "is_day": 1
+  },
+  {
+   "time": "2026-12-04T14:00",
+   "temp": 1.5,
+   "precip": 0.0,
+   "cloud": 14,
+   "is_day": 1
+  },
+  {
+   "time": "2026-12-04T15:00",
+   "temp": 1.2,
+   "precip": 0.0,
+   "cloud": 0,
+   "is_day": 1
+  },
+  {
+   "time": "2026-12-04T16:00",
+   "temp": 0.4,
+   "precip": 0.0,
+   "cloud": 7,
+   "is_day": 1
+  },
+  {
+   "time": "2026-12-04T17:00",
+   "temp": -0.2,
+   "precip": 0.0,
+   "cloud": 0,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T18:00",
+   "temp": -1.0,
+   "precip": 0.0,
+   "cloud": 0,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T19:00",
+   "temp": -1.8,
+   "precip": 0.0,
+   "cloud": 15,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T20:00",
+   "temp": -2.8,
+   "precip": 0.0,
+   "cloud": 85,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T21:00",
+   "temp": -3.2,
+   "precip": 0.0,
+   "cloud": 100,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T22:00",
+   "temp": -3.5,
+   "precip": 0.0,
+   "cloud": 100,
+   "is_day": 0
+  },
+  {
+   "time": "2026-12-04T23:00",
+   "temp": -3.7,
+   "precip": 0.0,
+   "cloud": 100,
+   "is_day": 0
+  }
+ ],
+ "daily": [
+  {
+   "date": "2026-12-04",
+   "sunrise": "2026-12-04T07:34",
+   "sunset": "2026-12-04T16:36"
+  }
+ ]
+}
