@@ -10,7 +10,7 @@ body.dark{--bg:#09090b;--p1:#18181b;--p2:#27272a;--p3:#3f3f46;--fg:#fafafa;--mut
 body{background:var(--bg);color:var(--fg);font-family:Manrope,system-ui,sans-serif;font-size:13.5px;line-height:1.4}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;background:var(--p2);padding:5px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-button:hover{background:var(--p3)}button.on{background:var(--acc);color:var(--accfg)}
+button:hover{background:var(--p3)}button.on{background:var(--sel);color:var(--bg)}
 svg.i{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .wrap{max-width:1600px;margin:0 auto;padding:14px 20px 24px}
 header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -22,7 +22,7 @@ h1{font-size:18px;font-weight:800}.sub{color:var(--mut)}
 .col{flex:1;position:relative;cursor:pointer;background:transparent}
 .col:hover{background:var(--p2)}
 .col i{position:absolute;left:0;right:0;bottom:0;background:var(--p3)}
-.col.in i{background:var(--acc)}.col.anchor{background:var(--p2)}.col.anchor i{background:var(--acc)}
+.col.in i{background:var(--sel)}.col.anchor{background:var(--p2)}.col.anchor i{background:var(--sel)}
 .col.empty i{background:transparent;border-bottom:2px dashed var(--p3)}
 .labels{display:flex;gap:2px;margin-top:3px}.labels span{flex:1;color:var(--dim);font-size:10.5px;white-space:nowrap;overflow:hidden}
 .main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:2px;margin-top:2px}
@@ -44,7 +44,7 @@ table.m th{color:var(--mut)}table.m th:first-child{text-align:left}table.m td{cu
 .foot{margin-top:2px;background:var(--p1);padding:8px 10px;color:var(--mut);font-size:12px}
 .foot summary{cursor:pointer}.foot p{margin-top:6px;max-width:1100px}
 svg text{fill:var(--mut);font-family:inherit;font-size:11px}
-:root{--r:0px;--card:#ffffff}body.dark{--card:#111113}
+:root{--r:0px;--card:#ffffff;--sel:var(--fg)}body.dark{--card:#111113}
 .panel,.strip,.foot,button,.chip,.prow,.photo,.lab,.lab textarea{border-radius:var(--r)}.photo{overflow:hidden}
 body.font-system{font-family:system-ui,"Segoe UI",Roboto,sans-serif}
 body.font-mono .prow .v,body.font-mono .prow .s,body.font-mono table.m td,body.font-mono svg text,body.font-mono .chip b{font-family:ui-monospace,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;font-size:.95em}
@@ -95,6 +95,7 @@ const LAB = [
   ["tabs", "Вкладки", [["fill", "Заливка"], ["line", "Подчёркивание"], ["seg", "Сегменты"]]],
   ["head", "Заголовки", [["plain", "Обычные"], ["caps", "Капслок"], ["bold", "Жирные"]]],
   ["nums", "Числа", [["bold", "Жирные"], ["regular", "Обычные"]]],
+  ["sel", "Выделение", [["fg", "Тёмное"], ["acc", "Цвет акцента"], ["deep", "Насыщенный синий"]]],
   ["palette", "Цвета маршрутов", [["bright", "Яркие"], ["muted", "Приглушённые"], ["calm", "Спокойные"]]],
   ["chart", "График", [["solid", "Столбики"], ["grid", "Со шкалой"], ["thin", "Тонкие"]]],
   ["lines", "Линии на фото", [["thick", "Толстые"], ["thin", "Тонкие"]]],
@@ -110,6 +111,7 @@ function applyStyle() {
   if (LAB_ON) b.classList.add("lab-on");
   b.classList.add("font-" + STYLE.font, "size-" + STYLE.size, "sep-" + STYLE.sep, "tabs-" + STYLE.tabs, "head-" + STYLE.head, "num-" + STYLE.nums, "photo-" + STYLE.photo);
   b.style.setProperty("--r", STYLE.radius + "px"); b.style.setProperty("--acc", STYLE.accent);
+  b.style.setProperty("--sel", { fg: "var(--fg)", acc: STYLE.accent, deep: "#1e3a8a" }[STYLE.sel] || "var(--fg)");
   COLORS = PALETTES[STYLE.palette];
 }
 function lab() {
@@ -262,18 +264,18 @@ function drawPaths(g, w, h) {
     g.strokeStyle = `rgba(${r},${gg},${b},${COLOR[k] ? 0.35 : 0.18})`; const c = p[1];
     g.beginPath(); for (let i = 0; i < c.length; i += 2) i ? g.lineTo(c[i] * w, c[i + 1] * h) : g.moveTo(c[i] * w, c[i + 1] * h); g.stroke(); }); });
 }
-function heat(g, w, h, cells, color) {
+function heat(g, w, h, cells, color, blur = 0) {
   const [gw, gh] = D.grid, off = document.createElement("canvas"); off.width = gw; off.height = gh;
   const o = off.getContext("2d"), im = o.createImageData(gw, gh), [r, gg, b] = hexRgb(color);
   const vals = Object.values(cells).sort((x, y) => x - y), top = vals[Math.floor(vals.length * 0.97)] || 1;
   for (const [c, v] of Object.entries(cells)) { const i = c * 4; im.data[i] = r; im.data[i + 1] = gg; im.data[i + 2] = b; im.data[i + 3] = Math.round(230 * Math.pow(Math.min(1, v / top), 0.55)); }
-  o.putImageData(im, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(off, 0, 0, w, h);
+  o.putImageData(im, 0, 0); g.imageSmoothingEnabled = true; g.filter = blur ? `blur(${blur * w / 900}px)` : "none"; g.drawImage(off, 0, 0, w, h); g.filter = "none";
 }
 function drawStops(g, w, h) {
   const [gw, gh] = D.grid, cells = {};
   D.stops.forEach(([x, y, d, bi]) => { if (!inRange(bi)) return; const c = Math.min(gh - 1, Math.floor(y * gh)) * gw + Math.min(gw - 1, Math.floor(x * gw));
     const a = D.cell_m2 ? D.cell_m2[c] : 1; if (!a) return; cells[c] = (cells[c] || 0) + 1 / Math.max(a, 0.05); });
-  heat(g, w, h, cells, css("--acc"));
+  heat(g, w, h, cells, css("--acc"), 10);
 }
 function doorStats() {
   return Z.map((z, i) => { if (z.kind !== "door") return null; let passed = 0, went = 0;
@@ -297,8 +299,8 @@ function matrix() {
   const z = [...ids].sort((a, b) => a - b);
   let s = `<table class="m"><tr><th>откуда / куда</th>${z.map(j => `<th title="${zname(j)}">${zshort(j)}</th>`).join("")}</tr>`;
   z.forEach(i => { s += `<tr><th>${zshort(i)} <span style="color:var(--dim)">${zname(i)}</span></th>` + z.map(j => { const k = i + "-" + j, n = m[k] || 0;
-    const sel = S.routes.has(k), a = n ? 0.12 + 0.88 * n / top : 0;
-    return `<td data-k="${n ? k : ""}" style="background:${n ? `color-mix(in srgb, ${COLOR[k] || css("--acc")} ${Math.round(a * 100)}%, transparent)` : "transparent"};${sel ? "outline:2px solid var(--fg);outline-offset:-2px;" : ""}color:${a > 0.55 ? "#fafafa" : "var(--fg)"}">${n ? fmt(n) : ""}</td>`; }).join("") + "</tr>"; });
+    const sel = S.routes.has(k), a = n ? 0.06 + 0.84 * Math.sqrt(n / top) : 0, mark = COLOR[k] ? `box-shadow:inset 4px 0 0 ${COLOR[k]};` : "";
+    return `<td data-k="${n ? k : ""}" style="background:${n ? `color-mix(in srgb, var(--acc) ${Math.round(a * 100)}%, transparent)` : "transparent"};${mark}${sel ? "outline:2px solid var(--sel);outline-offset:-2px;" : ""}color:${a > 0.55 ? "#fafafa" : "var(--fg)"}">${n ? fmt(n) : ""}</td>`; }).join("") + "</tr>"; });
   return s + "</table>";
 }
 function legend() {
@@ -323,10 +325,12 @@ function chart() {
   const W = 960, H = 120, n = NB, bw = W / n, el = document.getElementById("chart");
   const per = BINS.map(b => b.observed_s / 3600);
   let series;
-  if (S.routes.size) { series = [...S.routes].map(k => ({ k, c: COLOR[k], v: new Array(n).fill(0) }));
-    T.forEach(t => { if (t[1] !== 0) return; const k = routeKey(t), s = series.find(x => x.k === k); if (s) s.v[t[0]]++; });
-    document.getElementById("chartTitle").textContent = "Пешеходов в час по выбранным маршрутам"; }
-  else { series = [{ c: css("--acc"), v: BINS.map(b => b.counts.walking) }]; document.getElementById("chartTitle").textContent = "Пешеходов в час"; }
+  // столбик разбит по маршрутам цветами стрелок; без выбора — 8 главных маршрутов (общий поток — в полосе суток сверху)
+  const keys = S.routes.size ? [...S.routes] : TOP.map(([k]) => k);
+  series = keys.map(k => ({ k, c: COLOR[k], v: new Array(n).fill(0) }));
+  const byKey = Object.fromEntries(series.map(x => [x.k, x]));
+  T.forEach(t => { if (t[1] !== 0) return; const x = byKey[routeKey(t)]; if (x) x.v[t[0]]++; });
+  document.getElementById("chartTitle").textContent = S.routes.size ? "Пешеходов в час по выбранным маршрутам" : "Пешеходов в час на главных маршрутах";
   const tot = BINS.map((_, i) => has(i) ? series.reduce((s, x) => s + x.v[i] / per[i], 0) : 0);
   const step = niceStep(Math.max(...tot, 1)), top = Math.ceil(Math.max(...tot, 1) / step) * step;
   const L = STYLE.chart === "grid" ? 44 : 0, cw = (W - L) / n, barW = STYLE.chart === "thin" ? cw * 0.4 : cw - 2;
@@ -335,7 +339,7 @@ function chart() {
     s += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--p2)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end">${fmt(v)}</text>`; }
   BINS.forEach((b, i) => { const x = L + i * cw + 1; if (!has(i)) { s += `<rect x="${x}" y="${H - 2}" width="${barW}" height="2" fill="var(--p3)"/>`; return; }
     let y = H; series.forEach(se => { const v = se.v[i] / per[i], hh = v / top * (H - 4); y -= hh;
-      s += `<rect x="${x}" y="${y}" width="${barW}" height="${hh}" fill="${se.c}" opacity="${inRange(i) ? 1 : 0.3}"><title>${b.label}: ${fmt(v)} в час</title></rect>`; });
+      s += `<rect x="${x}" y="${y}" width="${barW}" height="${hh}" fill="${se.c}" opacity="${inRange(i) ? 1 : 0.3}"><title>${b.label}, ${se.k === "rest" ? "остальные" : se.k.split("-").map(z => Z[z].id).join(" — ")}: ${fmt(v)} в час</title></rect>`; });
     if (n <= 24 || i % Math.ceil(n / 24) === 0) s += `<text x="${x}" y="${H + 14}">${b.label}</text>`; });
   el.innerHTML = s + "</svg>";
 }
