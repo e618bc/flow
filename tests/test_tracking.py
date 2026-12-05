@@ -182,3 +182,26 @@ def test_learn_occlusion_finds_tree():
     gx, gy = OCCLUSION_GRID
     assert int(0.5 * gy) * gx + int(0.505 * gx) in cells
     assert 0 not in cells
+
+
+STAND = StitchConfig(stand_max_gap_s=10.0)
+
+
+def test_standing_person_lost_for_8s_is_found_at_same_place():
+    stand = {i: box(800, 700) for i in range(25)}  # стоит 5 с
+    back = {i: box(805, 700) for i in range(65, 90)}  # детектор потерял на 8 с, человек на том же месте
+    assert len(run_cfg(compose(95, stand, back), StitchConfig())) == 2  # прежнее сшивание: до 6 с
+    tracks = run_cfg(compose(95, stand, back), STAND)
+    assert len(tracks) == 1 and 7.5 < tracks[0].stitch_gaps[0] < 8.5
+
+
+def test_long_gap_only_for_the_same_place():
+    stand = {i: box(800, 700) for i in range(25)}
+    other = {i: box(900, 700) for i in range(65, 90)}  # через 8 с, но на 100 px (почти роста) в стороне
+    assert len(run_cfg(compose(95, stand, other), STAND)) == 2
+
+
+def test_walker_does_not_get_long_gap():
+    path = walk(400, 700, 12, 0, 20)  # шёл, пропал
+    back = {i: box(400 + 12 * 19, 700) for i in range(60, 80)}  # через 8 с на месте пропажи
+    assert len(run_cfg(compose(85, path, back), STAND)) == 2

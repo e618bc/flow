@@ -83,6 +83,9 @@ class StitchConfig:
     perspective: bool = False  # размер сравнивать с ожидаемым ростом в этом месте кадра (модель учится по трекам)
     occlusion_cells: tuple[int, ...] = ()  # клетки сетки OCCLUSION_GRID, где стоят помехи (выучены по трекам камеры)
     occlusion_max_gap_s: float = 10.0  # разрыв, который разрешён в клетках помех
+    # стоявший на месте человек, которого детектор потерял, находится там же (эксперимент 012); 0 — выключено
+    stand_max_gap_s: float = 0.0
+    stand_gate: float = 0.4  # для таких разрывов — только в той же точке, в ростах человека, без прогноза движения
 
 
 OCCLUSION_GRID = (32, 18)  # клетки по ширине и высоте кадра для зон помех
@@ -355,6 +358,10 @@ class PersonTracker:
         size = abs(size)
         if size > self.st.max_log_size_ratio:
             return math.inf
+        if gap > self.st.max_gap_s and not (self.occlusion and self._max_gap(lost) == max(self.st.occlusion_max_gap_s, self.st.max_gap_s)
+                                            and not self._stood(lost)):
+            dist = math.hypot(p0.foot[0] - lost.last.foot[0], p0.foot[1] - lost.last.foot[1]) / max(h_lost, 1.0)
+            return math.inf if dist > self.st.stand_gate or size > 0.25 else 1.0 + dist + size + 0.1 * gap
         vx, vy = lost.velocity(self.st.velocity_window_s, self.st.max_speed)
         fx, fy = lost.last.foot
         px, py = p0.foot
@@ -379,8 +386,14 @@ class PersonTracker:
         tail = [p for p in tr.points if p.t >= tr.last.t - window_s]
         if len(tail) < 3 or tail[-1].t - tail[0].t < window_s * 0.8:
             return False
-        xs, ys = [p.foot[0] for p in tail], [p.foot[1] for p in tail]
-        return max(max(xs) - min(xs), max(ys) - min(ys)) < 0.2 * tr.last.h
+        # медианы первой и второй половины хвоста: рамка стоящего в толпе дрожит на полроста, медиана — нет
+        mid = tail[0].t + (tail[-1].t - tail[0].t) / 2
+        a = [p.foot for p in tail if p.t <= mid]
+        b = [p.foot for p in tail if p.t > mid]
+        if not a or not b:
+            return False
+        (ax, ay), (bx, by) = np.median(np.array(a), axis=0), np.median(np.array(b), axis=0)
+        return math.hypot(bx - ax, by - ay) < 0.25 * float(np.median([p.h for p in tail]))
 
     # --- прежнее сшивание: решение в момент рождения нового куска ---
 
@@ -423,6 +436,8 @@ class PersonTracker:
     def _max_gap(self, tr: Track) -> float:
         if self.st.small_h > 0 and tr.last.h < self.st.small_h * self.height:
             return min(self.st.small_max_gap_s, self.st.max_gap_s)
+        if self.st.stand_max_gap_s > 0 and self._stood(tr):
+            return max(self.st.stand_max_gap_s, self.st.max_gap_s)
         if self.occlusion:
             gx, gy = OCCLUSION_GRID
             fx, fy = tr.last.foot
@@ -438,6 +453,9 @@ class PersonTracker:
         size = abs(math.log(max(p.h, 1.0) / h_ref))
         if size > self.st.max_log_size_ratio:
             return math.inf
+        if gap > self.st.max_gap_s:  # длинный разрыв разрешён только стоявшему — и только на том же месте
+            dist = math.hypot(p.foot[0] - lost.last.foot[0], p.foot[1] - lost.last.foot[1]) / h_ref
+            return math.inf if dist > self.st.stand_gate or size > 0.25 else 1.0 + dist + size + 0.1 * gap
         vx, vy = lost.velocity(self.st.velocity_window_s, self.st.max_speed)
         fx, fy = lost.last.foot
         px, py = p.foot
@@ -448,7 +466,7 @@ class PersonTracker:
         return dist / gate + size + 0.1 * gap
 
     def _finalize(self, t: float) -> list[Track]:
-        if self.st.defer_s > 0 or self.occlusion:  # у каждого трека свой предел ожидания
+        if self.st.defer_s > 0 or self.occlusion or self.st.stand_max_gap_s > 0:  # у каждого трека свой предел ожидания
             done = [tr for tid, tr in self.active.items() if tid not in self.pending
                     and t - tr.last.t > max(self._max_gap(tr), self.st.max_gap_s if not self.occlusion else 0)
                     + self.st.defer_s]
