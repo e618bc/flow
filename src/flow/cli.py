@@ -42,7 +42,17 @@ def main(argv: list[str] | None = None) -> None:
     rt = sub.add_parser("retrack", help="пересчитать треки по сохранённым детекциям с текущими настройками")
     rt.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов (можно несколько, например runs/day/h*)")
 
+    rp = sub.add_parser("report", help="страница для города: агрегаты по прогонам камеры (один HTML-файл)")
+    rp.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов одной камеры")
+    rp.add_argument("--camera", type=Path, default=None, help="папка камеры в configs/cameras (название, карта сцены)")
+    rp.add_argument("--out", type=Path, default=None, help="куда записать; по умолчанию report.html рядом с прогонами")
+
     args = parser.parse_args(argv)
+    if args.command == "report":
+        from flow.report import build as build_report
+
+        out = args.out or args.run_dirs[0].parent / "report.html" if len(args.run_dirs) > 1 else args.out or args.run_dirs[0] / "report.html"
+        print(build_report(args.run_dirs, out, args.camera))
     if args.command == "retrack":
         from flow.replay import retrack_run
 

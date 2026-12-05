@@ -20,7 +20,7 @@ import numpy as np
 
 MODES = ("walking", "bicycle", "motorcycle")
 TAGS = ("dog", "umbrella", "suitcase", "backpack", "handbag")
-GRID = (48, 27)  # клетки тепловой карты по ширине и высоте кадра
+GRID = (96, 54)  # клетки тепловой карты по ширине и высоте кадра
 STOP_MIN_S = 5.0  # остановка — стоял на месте хотя бы столько
 STOP_RADIUS_H = 0.35  # «на месте» — в пределах этой доли роста человека
 N_GATES = 8

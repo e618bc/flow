@@ -1,0 +1,6 @@
+{
+  "name": "bucharest_victoriei",
+  "title": "Бухарест, Calea Victoriei",
+  "source": "https://www.youtube.com/channel/UCE5jk2omKe23EUKPJtHlzEg",
+  "note": "Неподвижная камера над улицей: широкий тротуар, вход в кафе, проезжая часть с велополосой. Карта сцены — Mask2Former Swin-L (эксперимент 002)."
+}
