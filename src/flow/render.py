@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from flow.attributes import summarize
-from flow.tracking import Track
+from flow.tracking import Track, TrackPoint
 
 APPEAR = (80, 220, 80)
 DISAPPEAR = (60, 60, 230)
@@ -26,11 +26,35 @@ def _color(track_id: int) -> tuple[int, int, int]:
     return r, g, b
 
 
-class OverlayPainter:
-    """Рисует наложение на кадр; помнит точки появления и исчезновения последних секунд."""
+def box_at(tr: Track, t: float, max_dt: float = 0.0) -> TrackPoint | None:
+    """Рамка трека в момент t: точка трека или, между двумя соседними точками не дальше max_dt
+    друг от друга, — линейная интерполяция (для плавного видео между кадрами анализа)."""
+    pts = tr.points
+    i = len(pts) - 1
+    while i >= 0 and pts[i].t > t + 1e-6:
+        i -= 1
+    if i < 0:
+        return None
+    a = pts[i]
+    if t - a.t < 1e-6:
+        return a
+    if i + 1 < len(pts) and pts[i + 1].t - a.t <= max_dt + 1e-6:
+        b = pts[i + 1]
+        k = (t - a.t) / (b.t - a.t)
+        lerp = lambda u, v: u + k * (v - u)  # noqa: E731
+        return TrackPoint(t, lerp(a.x1, b.x1), lerp(a.y1, b.y1), lerp(a.x2, b.x2), lerp(a.y2, b.y2), a.conf)
+    return None
 
-    def __init__(self, width: int, out_width: int = 1280):
+
+class OverlayPainter:
+    """Рисует наложение на кадр; помнит точки появления и исчезновения последних секунд.
+
+    `step_s` — шаг кадров анализа: если видео рисуется чаще, рамки между ними интерполируются.
+    """
+
+    def __init__(self, width: int, out_width: int = 1280, step_s: float = 0.0):
         self.scale = out_width / width
+        self.step_s = step_s
         self.marks: list[tuple[float, tuple[float, float], tuple[int, int, int]]] = []
 
     def finished(self, tracks: list[Track]) -> None:
@@ -42,19 +66,22 @@ class OverlayPainter:
         s = self.scale
         self.marks = [m for m in self.marks if t - m[0] <= MARK_TTL_S]
         for tr in active:
-            if tr.first.t >= t - MARK_TTL_S and not any(m[0] == tr.first.t and m[1] == tr.first.foot for m in self.marks):
+            if t - MARK_TTL_S <= tr.first.t and not any(m[0] == tr.first.t and m[1] == tr.first.foot for m in self.marks):
                 self.marks.append((tr.first.t, tr.first.foot, APPEAR))
-        for _, (x, y), color in self.marks:
-            cv2.circle(img, (int(x * s), int(y * s)), 6, color, -1)
-            cv2.circle(img, (int(x * s), int(y * s)), 7, (0, 0, 0), 1)
+        for mt, (x, y), color in self.marks:
+            if mt <= t + 1e-6:
+                cv2.circle(img, (int(x * s), int(y * s)), 6, color, -1)
+                cv2.circle(img, (int(x * s), int(y * s)), 7, (0, 0, 0), 1)
         for tr in active:
             color = _color(tr.track_id)
-            trail = [p.foot for p in tr.points if p.t >= t - TRAIL_S]
+            p = box_at(tr, t, 1.5 * self.step_s)  # None — человека на этом кадре не видно
+            trail = [q.foot for q in tr.points if t - TRAIL_S <= q.t <= t + 1e-6]
+            if p is not None and p.t > trail_end(tr, t):
+                trail.append(p.foot)
             if len(trail) > 1:
                 pts = (np.array(trail) * s).astype(np.int32)
                 cv2.polylines(img, [pts], False, color, 2)
-            if tr.last.t == t:  # человек виден на этом кадре
-                p = tr.last
+            if p is not None:
                 cv2.rectangle(img, (int(p.x1 * s), int(p.y1 * s)), (int(p.x2 * s), int(p.y2 * s)), color, 2)
                 tags = summarize(tr.objects, len(tr.points))["tags"]
                 label = f"{tr.track_id}" + (f" +{len(tr.stitch_gaps)}" if tr.stitch_gaps else "")
@@ -66,15 +93,23 @@ class OverlayPainter:
         return np.vstack([bar, img])
 
 
+def trail_end(tr: Track, t: float) -> float:
+    """Время последней настоящей точки трека не позже t."""
+    return max((q.t for q in tr.points if q.t <= t + 1e-6), default=-1.0)
+
+
 class VideoWriter:
     """Запись кадров в H.264 (проигрывается в браузере)."""
 
     def __init__(self, path: Path, fps: float):
-        self.container = av.open(str(path), mode="w")
+        # faststart — браузер начинает играть, не дожидаясь конца файла
+        self.container = av.open(str(path), mode="w", options={"movflags": "+faststart"})
         codec = "libx264" if "libx264" in av.codecs_available else "h264"
         self.stream = self.container.add_stream(codec, rate=round(fps))
         self.stream.pix_fmt = "yuv420p"
-        self.stream.options = {"crf": "26", "preset": "veryfast"} if codec == "libx264" else {}
+        # опорный кадр раз в секунду: перемотка в браузере не декодирует весь ролик заново
+        gop = str(max(1, round(fps)))
+        self.stream.options = {"crf": "26", "preset": "veryfast", "g": gop} if codec == "libx264" else {"g": gop}
         self.size_set = False
 
     def write(self, img: np.ndarray) -> None:

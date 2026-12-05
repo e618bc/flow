@@ -71,24 +71,41 @@ class _Detections:
 
 
 def render_clip(uri: str, clip: Clip, v: Variant, out: Path, fps: float, start_wall: datetime | None,
-                dets: _Detections, out_width: int = 960) -> dict:
-    """Ролик одного куска одним вариантом; возвращает счётчики для подписи."""
-    frames = read_frames(uri, fps, clip.start_s, clip.duration_s, start_wall)
+                dets: _Detections, out_width: int = 960, display_fps: float = 15.0) -> dict:
+    """Ролик одного куска одним вариантом; возвращает счётчики для подписи.
+
+    Анализ (детектор и трекер) — с частотой `fps`, как в рабочем конвейере. Видео рисуется чаще,
+    `display_fps`, чтобы не дёргалось: кадры между кадрами анализа ждут следующего анализа,
+    и рамки на них интерполируются. Задержка только при отрисовке, на трекинг она не влияет.
+    """
+    every = max(1, round(display_fps / fps))
+    frames = read_frames(uri, fps * every, clip.start_s, clip.duration_s, start_wall)
     first = next(frames, None)
     if first is None:
         return {"tracks": 0, "stitched": 0, "raw_tracks": 0}
     h, w = first.image.shape[:2]
     tracker = PersonTracker(w, h, TrackerConfig(**{**v.tracker.__dict__, "fps": fps}), v.stitch)
-    painter = OverlayPainter(w, out_width)
-    writer = VideoWriter(out, fps)
+    painter = OverlayPainter(w, out_width, step_s=1.0 / fps)
+    writer = VideoWriter(out, fps * every)
     finished = 0
-    for frame in itertools.chain([first], frames):
-        done = track_frame(tracker, frame.t, dets.get(v, clip, frame.t, frame.image))
-        finished += len(done)
-        painter.finished(done)
-        clock = frame.wall_time.strftime("%H:%M:%S") if frame.wall_time else f"{frame.t:7.1f} s"
-        caption = f"{clock}   active: {len(tracker.active)}   stitched: {tracker.stats['stitched']}"
-        writer.write(painter.draw(frame.image, frame.t, list(tracker.active.values()), caption))
+    pending = []  # кадры между анализами, ждут следующего кадра анализа
+
+    def flush() -> None:
+        active = list(tracker.active.values())
+        for f in pending:
+            clock = f.wall_time.strftime("%H:%M:%S") if f.wall_time else f"{f.t:7.1f} s"
+            caption = f"{clock}   active: {len(tracker.active)}   stitched: {tracker.stats['stitched']}"
+            writer.write(painter.draw(f.image, f.t, active, caption))
+        pending.clear()
+
+    for i, frame in enumerate(itertools.chain([first], frames)):
+        pending.append(frame)
+        if i % every == 0:
+            done = track_frame(tracker, frame.t, dets.get(v, clip, frame.t, frame.image))
+            finished += len(done)
+            painter.finished(done)
+            flush()
+    flush()
     writer.close()
     return {"tracks": finished + len(tracker.active), "stitched": tracker.stats["stitched"],
             "raw_tracks": tracker.stats["raw_tracks"]}
@@ -126,7 +143,7 @@ def _page(comparisons: list[Comparison], stats: dict, start_wall: datetime | Non
             vids = "".join(
                 f'<figure><figcaption><b>{"ABCDEFG"[i]}</b>. {esc(v.label)}<br><small>треков: '
                 f'{stats[f"{qid}__{v.key}.mp4"]["tracks"]}, сшиваний: {stats[f"{qid}__{v.key}.mp4"]["stitched"]}</small>'
-                f'</figcaption><video src="clips/{qid}__{v.key}.mp4" muted playsinline preload="auto"></video></figure>'
+                f'</figcaption><video src="clips/{qid}__{v.key}.mp4" muted playsinline preload="metadata"></video></figure>'
                 for i, v in enumerate(comp.variants)
             )
             choices = "".join(
@@ -168,6 +185,7 @@ figure{{margin:0}} video{{width:100%;background:#000}} figcaption{{font-size:14p
 <script>
 const KEY = "compare-" + location.pathname;
 const saved = JSON.parse(localStorage.getItem(KEY) || "{{}}");
+const players = [];
 function save() {{ localStorage.setItem(KEY, JSON.stringify(saved)); refresh(); }}
 function refresh() {{
   const all = document.querySelectorAll('.clip');
@@ -186,15 +204,30 @@ document.querySelectorAll('.clip').forEach(c => {{
   ta.value = a.comment || '';
   ta.addEventListener('input', () => {{ a.comment = ta.value; save(); }});
   const btn = c.querySelector('.play'), time = c.querySelector('.time');
-  const sync = () => {{ const t = vids[0].currentTime; vids.slice(1).forEach(v => {{ if (Math.abs(v.currentTime - t) > 0.15) v.currentTime = t; }}); }};
-  const play = () => {{ sync(); vids.forEach(v => v.play()); btn.textContent = '⏸ пауза'; }};
+  // подгоняем ролики к первому только при заметном расхождении и не чаще раза в секунду:
+  // частая перемотка и есть главный источник тормозов
+  let lastSync = 0;
+  const sync = (force) => {{
+    const now = performance.now();
+    if (!force && now - lastSync < 1000) return;
+    lastSync = now;
+    const t = vids[0].currentTime;
+    vids.slice(1).forEach(v => {{ if (Math.abs(v.currentTime - t) > (force ? 0.05 : 0.3)) v.currentTime = t; }});
+  }};
+  const play = () => {{
+    players.forEach(p => {{ if (p !== c) p.pauseAll(); }});  // играет только один кусок
+    sync(true); vids.forEach(v => v.play()); btn.textContent = '⏸ пауза';
+  }};
   const pause = () => {{ vids.forEach(v => v.pause()); btn.textContent = '▶ играть вместе'; }};
+  c.pauseAll = pause;
+  players.push(c);
   btn.onclick = () => vids[0].paused ? play() : pause();
   vids.forEach(v => v.onclick = () => vids[0].paused ? play() : pause());
-  c.querySelector('.back').onclick = () => {{ vids.forEach(v => v.currentTime = Math.max(0, vids[0].currentTime - 3)); }};
-  c.querySelector('.restart').onclick = () => {{ vids.forEach(v => v.currentTime = 0); }};
+  const seek = t => {{ vids.forEach(v => v.currentTime = t); }};
+  c.querySelector('.back').onclick = () => seek(Math.max(0, vids[0].currentTime - 3));
+  c.querySelector('.restart').onclick = () => seek(0);
   c.querySelector('.rate').onchange = e => vids.forEach(v => v.playbackRate = +e.target.value);
-  vids[0].addEventListener('timeupdate', () => {{ time.textContent = vids[0].currentTime.toFixed(1) + ' с'; sync(); }});
+  vids[0].addEventListener('timeupdate', () => {{ time.textContent = vids[0].currentTime.toFixed(1) + ' с'; if (!vids[0].paused) sync(false); }});
   vids[0].addEventListener('ended', pause);
 }});
 for (const k of Object.keys(saved)) if (!document.querySelector(`.clip[data-q="${{k}}"]`)) delete saved[k];
