@@ -56,7 +56,7 @@ uvx --from "yt-dlp[default,deno]" yt-dlp -N 8 -f 137 -P C:\flow_data -o "victori
 
 ```powershell
 uv run flow run C:\flow_data\victoriei_1500_20min.mp4 --out runs\victoriei_1500 --weights weights\yolo26s.pt --imgsz 736x1280 --start-wall 2026-12-04T15:00:27 --render
-uv run flow review runs\victoriei_1500
+uv run python -m flow.validation.review runs\victoriei_1500
 ```
 
 Тот же кусок из целого 12-часового файла — без вырезания, через `--start` (секунд от начала файла) и `--duration`:

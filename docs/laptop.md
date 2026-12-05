@@ -46,7 +46,7 @@ cd C:\flow
 
 При первом обращении откроется окно входа в GitHub — войти тем аккаунтом, который приглашён.
 
-**Без git:** на [github.com/e618bc/flow](https://github.com/e618bc/flow), войдя в аккаунт, нажать **Code → Download ZIP**, распаковать в `C:\flow` (чтобы внутри `C:\flow` сразу лежали `README.md`, `src`, `scripts`), затем `cd C:\flow`.
+**Без git:** на [github.com/e618bc/flow](https://github.com/e618bc/flow), войдя в аккаунт, нажать **Code → Download ZIP**, распаковать в `C:\flow` (чтобы внутри `C:\flow` сразу лежали `README.md`, `src`, `configs`), затем `cd C:\flow`.
 
 ## 4. Окружение
 
@@ -77,64 +77,48 @@ powercfg /change hibernate-timeout-ac 0
 
 ## 6. Проба на одной минуте
 
+Если видео уже скачаны раньше — положите их в `C:\flow_data\videos\`, тогда они не будут качаться заново.
+
 ```powershell
-uv run python scripts/day.py --camera configs/cameras/kabukicho2 --data C:\flow_data --out runs\test --hours 12 --sample-minutes 1
+uv run flow analyze --camera kabukicho2 --data C:\flow_data --hours 12 --sample-minutes 1
 ```
 
 Скачает дневной файл Кабукитё (~16 ГБ, дальше он пригодится) и посчитает минуту 12:00–12:01. Проверить в выводе:
 - `Устройство: видеокарта NVIDIA (CUDA)` — если написано «процессор», значит видеокарта не подхватилась (шаг 4);
-- `скорость N× реального времени` — ожидаем больше 3.
+- `N× реального времени` — ожидаем больше 3.
 
-Первый запуск сам скачает веса нейросети (~20 МБ).
+Первый запуск сам скачает веса нейросетей.
 
 ## 7. Сутки Кабукитё, потом Бухарест
 
 ```powershell
-uv run python scripts/day.py --camera configs/cameras/kabukicho2 --data C:\flow_data
+uv run flow analyze --camera kabukicho2 --data C:\flow_data
+uv run flow analyze --camera bucharest_victoriei --data C:\flow_data
+uv run flow app --data C:\flow_data
 ```
 
-Скачает второй файл и посчитает все 24 часа, по два часа одновременно. По ходу печатает строки вида `[5/24] 04.12 10:00: треков 812, скорость 9.5× реального времени, осталось ~95 мин`. В конце соберёт страницу `runs\kabukicho2\report.html` — открыть в браузере.
+Скачает второй файл и посчитает все 24 часа, по два часа одновременно. По ходу печатает строки вида `[5/24] 20261204_1000: треков 812, 9.5× реального времени, осталось ~95 мин`. В конце сам ищет коляски, калибрует камеру, подтягивает погоду и собирает статистику. `flow app` открывает приложение в браузере.
 
-Когда закончится — то же для Бухареста:
-
-```powershell
-uv run python scripts/day.py --camera configs/cameras/bucharest_victoriei --data C:\flow_data
-```
+Результаты — `C:\flow_data\cameras\<камера>\`. Чтобы передать их команде, заархивируйте эту папку без `videos`.
 
 **Если прервалось** (ошибка, перезагрузка, закрыли окно) — запустить ту же команду ещё раз: готовые часы пропускаются, недоделанный час начинается заново, недокачанное видео докачивается.
 
 Если видеокарте не хватает памяти (`CUDA out of memory` в `log.txt` часа) — добавить `--workers 1`.
 
-**Если код обновился** (команда написала в чат): `git pull`, затем та же команда. Готовые часы пересчитывать не нужно — треки пересчитываются из сохранённых детекций командой `uv run flow retrack runs\kabukicho2` за минуты, страница — `uv run flow report runs\kabukicho2 --camera configs\cameras\kabukicho2 --out runs\kabukicho2\report.html`.
+**Если считали раньше старой командой `scripts/day.py`** — перенесите папки часов из `runs\kabukicho2\` в `C:\flow_data\cameras\kabukicho2\runs\` (и так же для Бухареста) и запустите `flow analyze` как выше: готовые часы узнаются и не пересчитываются.
 
-### 7а. После суток — по желанию, если есть время (на видеокарте — минуты)
-
-Сначала `git pull` (новые команды появились ночью 05.12). Для каждой камеры, пример — Кабукитё:
-
-```powershell
-uv run flow retrack runs\kabukicho2
-uv run flow calibrate runs\kabukicho2 --camera configs\cameras\kabukicho2
-uv run flow classify runs\kabukicho2
-uv run flow report runs\kabukicho2 --camera configs\cameras\kabukicho2 --out runs\kabukicho2\report.html
-```
-
-- `retrack` — пересчитать треки текущими настройками по сохранённым детекциям (без видео);
-- `calibrate` — метры и скорость ходьбы по самим пешеходам, пишет `configs\cameras\kabukicho2\calibration.json` (`day.py` после `git pull` делает это сам в конце, если файла нет; погоду — тоже);
-- `classify` — детские коляски, кресла-коляски, самокаты на вырезках треков (нужно видео в `C:\flow_data`; веса YOLOE скачаются сами). Можно пропустить;
-- `report` — страница для города со скоростью, группами, входами в здания и погодой.
-
-Если какая-то команда упала — не страшно: прислать `runs\…` как в шаге 8, досчитаем у себя.
+**Если код обновился:** `git pull`, затем `uv run flow stats --data C:\flow_data` — статистика пересчитается по готовым прогонам за минуты.
 
 ## 8. Отправить результаты
 
 ```powershell
-Compress-Archive runs\kabukicho2 kabukicho2.zip
-Compress-Archive runs\bucharest_victoriei bucharest.zip
+Compress-Archive C:\flow_data\cameras\kabukicho2 kabukicho2.zip
+Compress-Archive C:\flow_data\cameras\bucharest_victoriei bucharest.zip
 ```
 
 Архив — до нескольких сотен МБ на камеру. Отправить команде (Telegram, Google Диск). Видео пересылать не нужно.
 
-Что внутри: по папке на час (`20261204_0600` …): `tracks.jsonl` — треки, `detections.parquet` — все детекции (по ним можно пересчитать трекинг без видео), `summary.json` — сводка и скорость, `log.txt` — лог; `report.html` — страница для города.
+Что внутри: `camera.json`, фон, калибровка, погода, `stats.json` (статистика для приложения) и `runs\` — по папке на час (`20261204_0600` …): `tracks.jsonl` — треки, `detections.parquet` — все детекции (по ним можно пересчитать трекинг без видео), `summary.json` — сводка и скорость, `log.txt` — лог. У получателя: распаковать в `data\cameras\` и запустить `uv run flow app`.
 
 ## Если что-то пошло не так
 

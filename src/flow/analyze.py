@@ -46,8 +46,9 @@ class Chunk:
         return self.start_wall + timedelta(seconds=self.start_s) if self.start_wall else None
 
     def key(self) -> dict:
-        return {"uri": Path(self.uri).name if Path(self.uri).exists() else self.uri,
-                "start_s": self.start_s, "duration_s": self.duration_s}
+        """Чем кусок задан; совпадает с метками прежнего scripts/day.py — готовые часы не пересчитываются."""
+        src = {"video": Path(self.uri).name} if Path(self.uri).exists() else {"uri": self.uri}
+        return {**src, "start_s": self.start_s, "duration_s": self.duration_s}
 
 
 def say(text: str) -> None:
