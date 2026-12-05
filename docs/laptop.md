@@ -119,7 +119,7 @@ uv run flow report runs\kabukicho2 --camera configs\cameras\kabukicho2 --out run
 ```
 
 - `retrack` — пересчитать треки текущими настройками по сохранённым детекциям (без видео);
-- `calibrate` — метры и скорость ходьбы по самим пешеходам, пишет `configs\cameras\kabukicho2\calibration.json`;
+- `calibrate` — метры и скорость ходьбы по самим пешеходам, пишет `configs\cameras\kabukicho2\calibration.json` (`day.py` после `git pull` делает это сам в конце, если файла нет; погоду — тоже);
 - `classify` — детские коляски, кресла-коляски, самокаты на вырезках треков (нужно видео в `C:\flow_data`; веса YOLOE скачаются сами). Можно пропустить;
 - `report` — страница для города со скоростью, группами, входами в здания и погодой.
 

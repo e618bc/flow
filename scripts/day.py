@@ -174,6 +174,15 @@ def main(default_camera: str | None = None, default_out: str | None = None) -> N
     if ready:
         from flow.report import build
 
+        extras = [  # один раз на камеру; если не вышло — страница соберётся и без этого
+            ("calibration.json", [sys.executable, "-m", "flow.cli", "calibrate", *[str(c.out) for c in ready],
+                                  "--camera", str(args.camera)]),
+            ("weather.json", [sys.executable, str(Path(__file__).parent / "weather.py"), "--camera", str(args.camera)]),
+        ]
+        for name, cmd in extras:
+            if not (args.camera / name).exists():
+                ok = subprocess.run(cmd, capture_output=True, text=True).returncode == 0
+                print(f"{name}: {'готово' if ok else 'не получилось, страница будет без этого'}", flush=True)
         page = build([c.out for c in ready], out / "report.html", args.camera)
         print(f"Страница для города: {page.resolve()}")
     print(f"Результаты: {out.resolve()}")
