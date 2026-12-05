@@ -174,7 +174,7 @@ const MODE_COLORS = ["#fafafa","#38bdf8","#fbbf24"];
 const TAG_NAMES = {dog:"с собакой", umbrella:"с зонтом", suitcase:"с чемоданом", backpack:"с рюкзаком", handbag:"с сумкой",
   stroller:"с детской коляской", wheelchair:"на кресле-коляске", scooter:"на самокате"};
 const SECOND_STAGE = new Set(["stroller", "wheelchair", "scooter"]);  // есть, только если прогоны прошли flow classify
-const LAYERS = [["heat","Тепловая карта"],["paths","Пути"],["flows","Потоки между зонами"],["in","Входы"],["out","Выходы"],["breaks","Обрывы треков"],["stops","Остановки"],["scene","Карта сцены"]];
+const LAYERS = [["heat","Тепловая карта"],["paths","Пути"],["flows","Потоки между зонами"],["in","Входы"],["out","Выходы"],["breaks","Обрывы треков"],["stops","Остановки"],["crossings","Переходы дороги"],["scene","Карта сцены"]];
 const ZID = i => D.zones[i] ? D.zones[i].id : "?";
 const st = {layers:new Set(["heat","flows"]), modes:new Set([0]), bins:new Set()};
 const fmt = n => n == null ? "–" : (n >= 100 ? Math.round(n).toLocaleString("ru-RU") : (+n.toFixed(1)).toLocaleString("ru-RU"));
@@ -221,7 +221,7 @@ function kpis() {
     [pct(all.filter(t => t[1] === 1).length, all.length), "велосипеды", `${all.filter(t => t[1] === 1).length} из ${all.length}`],
     [pct(all.filter(t => t[1] === 2).length, all.length), "мотоциклы, курьеры", `${all.filter(t => t[1] === 2).length} из ${all.length}`],
     [fmt(stops), "остановок от 5 с", `${pct(stops, walk.length)} от числа пешеходов`],
-    [D.scene ? pct(road, walk.length) : "–", "по проезжей части", D.scene ? `${road} пешеходов переходили или шли по дороге` : "нет карты сцены"],
+    [D.scene ? pct(road, walk.length) : "–", "по проезжей части", D.scene ? `из них переходили дорогу: ${walk.filter(t => t[14] === 1).length} (слой «Переходы дороги»)` : "нет карты сцены"],
   ];
   const sp = walk.map(t => t[12]).filter(v => v != null);
   if (D.calibration) items.splice(3, 0, [sp.length ? median(sp).toFixed(2).replace(".", ",") + " м/с" : "–", "скорость ходьбы, медиана",
@@ -232,7 +232,7 @@ function kpis() {
 
 function buttons() {
   const L = document.getElementById("layers");
-  L.innerHTML = LAYERS.filter(([k]) => k !== "scene" || SCENE).map(([k, n]) => `<button data-k="${k}" class="${st.layers.has(k) ? "on" : ""}">${n}</button>`).join("");
+  L.innerHTML = LAYERS.filter(([k]) => (k !== "scene" || SCENE) && (k !== "crossings" || D.scene)).map(([k, n]) => `<button data-k="${k}" class="${st.layers.has(k) ? "on" : ""}">${n}</button>`).join("");
   L.querySelectorAll("button").forEach(b => b.onclick = () => { st.layers.has(b.dataset.k) ? st.layers.delete(b.dataset.k) : st.layers.add(b.dataset.k); render(); });
   const M = document.getElementById("modes");
   M.innerHTML = D.modes.map((m, i) => `<button data-i="${i}" class="${st.modes.has(i) ? "on" : ""}">${MODE_NAMES[m]}</button>`).join("");
@@ -289,6 +289,10 @@ function drawMap() {
       g.fillStyle = "rgba(56,189,248,0.35)"; g.strokeStyle = "rgba(56,189,248,0.9)"; g.lineWidth = 1;
       g.beginPath(); g.arc(x * W, y * H, 2 + Math.sqrt(d) * 1.6, 0, 2 * Math.PI); g.fill(); g.stroke(); });
   }
+  if (st.layers.has("crossings") && st.modes.has(0)) {
+    g.fillStyle = "rgba(244,63,94,0.85)";
+    D.road_crossings.forEach(([x, y, b]) => { if (!binOn(b)) return; g.beginPath(); g.arc(x * W, y * H, 4, 0, 2 * Math.PI); g.fill(); });
+  }
   if (st.layers.has("flows") && D.zones.length) {
     D.zones.forEach(z => { if (!z.polygon) return;
       g.fillStyle = "rgba(250,250,250,0.07)"; g.strokeStyle = "rgba(250,250,250,0.55)"; g.lineWidth = 1; g.setLineDash([4, 3]);
@@ -319,6 +323,7 @@ function legend() {
   if (st.layers.has("out")) items.push(`${sw("#f87171")}где вышел`);
   if (st.layers.has("breaks")) items.push(`${sw("#a1a1aa")}трек оборвался посреди кадра: заслонило дерево, столб или другой человек`);
   if (st.layers.has("stops")) items.push(`${sw("#38bdf8")}остановки от 5 с, размер — длительность`);
+  if (st.layers.has("crossings")) items.push(`${sw("#f43f5e")}где пешеходы переходят проезжую часть (середина перехода)`);
   if (st.layers.has("flows")) items.push(`${sw("#fbbf24")}главные потоки между зонами входа и выхода, толщина — число людей`);
   if (st.layers.has("scene")) items.push(`${sw("#a855f7")}проезжая часть ${sw("#facc15")}тротуар ${sw("#f43f5e")}здания ${sw("#22c55e")}зелень`);
   document.getElementById("legend").innerHTML = items.map(x => `<span>${x}</span>`).join("");

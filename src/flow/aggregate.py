@@ -198,13 +198,62 @@ def road_mask(scene: np.ndarray, erode_px: int = 8) -> np.ndarray:
     return cv2.erode(road, np.ones((2 * erode_px + 1, 2 * erode_px + 1), np.uint8)).astype(bool)
 
 
+ROAD_MIN_H = 0.08  # проезжую часть смотрим только у людей крупнее: вдали карта сцены заходит дорогой на тротуар (замер на m20)
+
+
 def road_share(path: list[list[float]], road: np.ndarray | None) -> float | None:
     """Доля точек пути на проезжей части — только там, где человек не мелкий (вдали карта сцены ненадёжна)."""
     if road is None:
         return None
     h, w = road.shape
-    on = [road[min(int(y * h), h - 1), min(int(x * w), w - 1)] for _, x, y, ph in path if ph >= FAR_H]
+    on = [road[min(int(y * h), h - 1), min(int(x * w), w - 1)] for _, x, y, ph in path if ph >= ROAD_MIN_H]
     return float(np.mean(on)) if on else 0.0
+
+
+def road_axis(road: np.ndarray, cal=None, aspect: float = 16 / 9) -> np.ndarray | None:
+    """Направление проезжей части (единичный вектор на земле или в кадре) — главная ось пикселей дороги
+    в ближней половине кадра (вдали карта сцены ненадёжна)."""
+    h, w = road.shape
+    ys, xs = np.nonzero(road[h // 3:: 4, :: 4])
+    if len(xs) < 50:
+        return None
+    x, y = xs * 4 / w, (ys * 4 + h // 3) / h
+    if cal is not None:
+        X, Z = cal.ground(x, y)
+        pts = np.stack([X, Z], 1)
+    else:
+        pts = np.stack([x * aspect, y], 1)
+    pts = pts - pts.mean(0)
+    _, _, vt = np.linalg.svd(pts, full_matrices=False)
+    return vt[0]
+
+
+def road_crossing(path: list[list[float]], road: np.ndarray | None, axis: np.ndarray | None, cal=None,
+                  aspect: float = 16 / 9, speed: float | None = None) -> tuple[int, float, float] | None:
+    """Что человек делал на проезжей части: 1 — переходил (поперёк оси дороги), 2 — шёл вдоль, 0 — ни то ни другое
+    (у бордюра, коротко); и середина этого участка (доли кадра). None — на дороге не был или нет карты сцены.
+    «Вдоль» — только со скоростью шага (≤ 2 м/с): быстрее — это нераспознанные велосипеды и мопеды. На странице
+    «вдоль» не показываем: на Бухаресте это в основном люди на тротуаре за столбиками, куда заходит карта сцены."""
+    if road is None or axis is None:
+        return None
+    h, w = road.shape
+    on = [p for p in path if p[3] >= ROAD_MIN_H and road[min(int(p[2] * h), h - 1), min(int(p[1] * w), w - 1)]]
+    if len(on) < 3:
+        return None
+    a, b = on[0], on[-1]
+    if cal is not None:
+        (x0, x1), (z0, z1) = cal.ground([a[1], b[1]], [a[2], b[2]])
+        d, along_min, across_min = np.array([x1 - x0, z1 - z0]), 5.0, 3.0  # метры
+    else:
+        d = np.array([(b[1] - a[1]) * aspect, b[2] - a[2]]) / max(a[3], 1e-3) * 1.7  # в ростах ≈ метры
+        along_min, across_min = 5.0, 3.0
+    along, across = abs(float(d @ axis)), abs(float(d[0] * axis[1] - d[1] * axis[0]))
+    mid = on[len(on) // 2]
+    if across >= across_min and across > along:
+        return 1, mid[1], mid[2]
+    if along >= along_min and along > 2 * across and (speed is None or speed <= 2.0):
+        return 2, mid[1], mid[2]
+    return 0, mid[1], mid[2]
 
 
 def _round(v: float | None, nd: int = 2) -> float | None:
@@ -229,6 +278,8 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
     runs = load_runs(run_dirs)
     if not runs:
         raise ValueError("нет прогонов с summary.json")
+    axis = road_axis(road, cal, runs[0].frame_size[0] / runs[0].frame_size[1]) if road is not None else None
+    crossings = []  # где переходят проезжую часть: [x, y, бин]
     t0 = min(r.observed[0] for r in runs)
     t1 = max(r.observed[1] for r in runs)
     observed_s = sum((r.observed[1] - r.observed[0]).total_seconds() for r in runs)
@@ -252,7 +303,8 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
     zs = Zones(zones or [], [e for r in runs for tr in r.tracks if max(p[3] for p in tr["path"]) >= FAR_H
                              for e in (tr["appear"], tr["disappear"])])
     # по учтённому треку: [бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки-биты, зона0, зона1,
-    # входы рядом — биты, скорость м/с и размер группы (если камера откалибрована)]
+    # входы рядом — биты, скорость м/с и размер группы (если камера откалибрована),
+    # на проезжей части: 1 — переходил, 2 — шёл вдоль, 0 — у бордюра (если есть карта сцены)]
     compact = []
     for r in runs:
         dt = 1.0 / r.fps
@@ -290,12 +342,16 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
                 b["durations"].append(tr["duration_s"])
                 b["dir"]["down" if d["y"] > a["y"] else "up"] += 1
             rs = road_share(tr["path"], road)
+            rc = road_crossing(tr["path"], road, axis, cal, r.frame_size[0] / r.frame_size[1], speed) if mi == 0 else None
+            if rc is not None and rc[0] == 1:
+                crossings.append([round(rc[1], 4), round(rc[2], 4), bi])
             mask = sum(1 << k for k, tag in enumerate(TAGS) if tag in tags)
             compact.append([bi, mi, round(a["x"], 4), round(a["y"], 4), round(d["x"], 4), round(d["y"], 4),
                             round(tr["duration_s"], 1), None if rs is None else round(rs, 2), mask,
                             zs.classify(a), zs.classify(d), zs.doors_passed(tr["path"]),
                             speed,
-                            group.get(tr.get("track_id")) if mi == 0 else None])
+                            group.get(tr.get("track_id")) if mi == 0 else None,
+                            None if rc is None else rc[0]])
             for _, x, y, _h in tr["path"]:
                 cell = min(int(y * gy), gy - 1) * gx + min(int(x * gx), gx - 1)
                 key = f"{mi}:{cell}"
@@ -347,9 +403,10 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
         "far_h": FAR_H,
         "bins": bins,
         "tags_order": list(TAGS),
+        "road_crossings": crossings,
         "classified_runs": sum(r.classified is not None for r in runs),
         "modes": list(MODES),
-        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв), входы рядом, скорость м/с, размер группы
+        "tracks": compact,  # поля: бин, вид, x0, y0, x1, y1, длительность, доля на дороге, признаки, зона0, зона1 (-1 — обрыв), входы рядом, скорость м/с, размер группы, на дороге (1 переход, 2 вдоль)
         "scene": scene is not None,
         "grid": list(GRID),
         "heat": [[[int(k.split(":")[0]), int(k.split(":")[1]), round(v, 1)] for k, v in h.items()] for h in heat],
