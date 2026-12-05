@@ -94,6 +94,14 @@ def main(argv: list[str] | None = None) -> None:
     ca.add_argument("run_dirs", type=Path, nargs="+", help="папки прогонов камеры или папка камеры целиком")
     ca.add_argument("--camera", type=Path, required=True, help="папка камеры (data/cameras/ИМЯ) — туда ляжет calibration.json")
 
+    lv = sub.add_parser("live", help="живой поток в реальном времени: страница с картинкой и счётчиками (localhost)")
+    lv.add_argument("uri", help="трансляция YouTube, rtsp://…, поток .m3u8 или видеофайл (читается в темпе реального времени)")
+    lv.add_argument("--camera", type=Path, default=None, help="папка камеры в configs/cameras — название и зоны")
+    lv.add_argument("--fps", type=float, default=5.0, help="сколько кадров в секунду анализировать (не больше)")
+    lv.add_argument("--weights", default=DEFAULT_WEIGHTS, help="веса детектора; скачаются сами, если их нет")
+    lv.add_argument("--imgsz", default=DEFAULT_IMGSZ, help="вход детектора, ВЫСОТАxШИРИНА или одна ширина")
+    lv.add_argument("--port", type=int, default=8001, help="порт страницы")
+
     args = parser.parse_args(argv)
     for key in ("run_dirs",):  # папка камеры вместо списка часов: берём все прогоны внутри (на Windows * не раскрывается)
         if hasattr(args, key):
@@ -129,6 +137,12 @@ def main(argv: list[str] | None = None) -> None:
 
         out = args.out or args.run_dirs[0].parent / "report.html" if len(args.run_dirs) > 1 else args.out or args.run_dirs[0] / "report.html"
         print(build_report(args.run_dirs, out, args.camera))
+    if args.command == "live":
+        from flow.live import parse_imgsz, serve
+
+        print(json.dumps(serve(args.uri, args.camera, args.fps, parse_imgsz(args.imgsz), args.weights, args.port),
+                         ensure_ascii=False, indent=2))
+        return
     if args.command == "render":
         from flow.render import render_run
 
