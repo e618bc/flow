@@ -45,7 +45,8 @@ def test_recovers_camera_and_speed():
     assert abs(rep["walk_speed_median"] - 1.3) / 1.3 < 0.1, rep
     assert abs(cal.C - 8.0) / 8.0 < 0.2, rep
     assert abs(math.degrees(cal.theta) - 20.0) < 6, rep
-    v = track_speed(tracks[0]["path"], cal)
+    near = max(tracks, key=lambda t: max(p[3] for p in t["path"]))  # скорость трека — по крупным людям
+    v = track_speed(near["path"], cal, rep["segments_min_h"])
     assert v is not None and 0.9 < v < 1.8
 
 

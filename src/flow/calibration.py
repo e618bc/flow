@@ -168,9 +168,12 @@ def fit(tracks: list[dict], aspect: float, person_m: float = PERSON_M) -> tuple[
     return cal, report
 
 
-def track_speed(path: list[list[float]], cal: Calibration, window_s: float = WINDOW_S) -> float | None:
-    """Медианная скорость трека на участках ходьбы, м/с; None — если трек слишком короткий или стоял."""
-    seg = walk_segments([{"path": path}], window_s, MIN_H)
+def track_speed(path: list[list[float]], cal: Calibration, min_h: float = SEG_MIN_H, window_s: float = WINDOW_S
+                ) -> float | None:
+    """Медианная скорость трека на участках ходьбы, м/с; None — если трек короткий, стоял или был мелким.
+    min_h — как при калибровке (`check.segments_min_h`): по мелким людям вдали скорость шумная (замер 010:
+    при всех от 5% кадра «быстрее 2 м/с» — 21% пешеходов, при калибровочном пороге — 6%)."""
+    seg = walk_segments([{"path": path}], window_s, min_h)
     if len(seg) < 2:
         return None
     v, _ = speeds(cal, seg)

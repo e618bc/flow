@@ -216,6 +216,7 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
 
         c = calibration["calibration"]
         cal = Calibration(c["aspect"], c["F"], c["theta"], c["C"], c["person_m"])
+        speed_min_h = calibration.get("check", {}).get("segments_min_h", 0.1)
     runs = load_runs(run_dirs)
     if not runs:
         raise ValueError("нет прогонов с summary.json")
@@ -277,7 +278,7 @@ def aggregate(run_dirs: list[Path], name: str = "", scene_path: Path | None = No
             compact.append([bi, mi, round(a["x"], 4), round(a["y"], 4), round(d["x"], 4), round(d["y"], 4),
                             round(tr["duration_s"], 1), None if rs is None else round(rs, 2), mask,
                             zs.classify(a), zs.classify(d), zs.doors_passed(tr["path"]),
-                            None if cal is None or mi != 0 else _round(track_speed(tr["path"], cal)),
+                            None if cal is None or mi != 0 else _round(track_speed(tr["path"], cal, speed_min_h)),
                             group.get(tr.get("track_id")) if mi == 0 else None])
             for _, x, y, _h in tr["path"]:
                 cell = min(int(y * gy), gy - 1) * gx + min(int(x * gx), gx - 1)
