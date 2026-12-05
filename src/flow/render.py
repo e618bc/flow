@@ -52,9 +52,10 @@ class OverlayPainter:
     `step_s` — шаг кадров анализа: если видео рисуется чаще, рамки между ними интерполируются.
     """
 
-    def __init__(self, width: int, out_width: int = 1280, step_s: float = 0.0):
+    def __init__(self, width: int, out_width: int = 1280, step_s: float = 0.0, blur_heads: bool = True):
         self.scale = out_width / width
         self.step_s = step_s
+        self.blur_heads = blur_heads  # видео для показа: головы пикселизуем по рамкам — лица не видны
         self.marks: list[tuple[float, tuple[float, float], tuple[int, int, int]]] = []
 
     def finished(self, tracks: list[Track]) -> None:
@@ -68,6 +69,11 @@ class OverlayPainter:
         for tr in active:
             if t - MARK_TTL_S <= tr.first.t and not any(m[0] == tr.first.t and m[1] == tr.first.foot for m in self.marks):
                 self.marks.append((tr.first.t, tr.first.foot, APPEAR))
+        if self.blur_heads:
+            for tr in active:
+                p = box_at(tr, t, 1.5 * self.step_s)
+                if p is not None:
+                    pixelate_head(img, p.x1 * s, p.y1 * s, p.x2 * s, p.y2 * s)
         for mt, (x, y), color in self.marks:
             if mt <= t + 1e-6:
                 cv2.circle(img, (int(x * s), int(y * s)), 6, color, -1)
@@ -91,6 +97,18 @@ class OverlayPainter:
         bar = np.zeros((26, img.shape[1], 3), np.uint8)  # подпись над кадром, чтобы не закрывать верх сцены
         cv2.putText(bar, caption, (8, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
         return np.vstack([bar, img])
+
+
+def pixelate_head(img: np.ndarray, x1: float, y1: float, x2: float, y2: float) -> None:
+    """Голова — верхняя четверть рамки с запасом; крупная пикселизация (необратима, в отличие от лёгкого размытия)."""
+    w, h = x2 - x1, y2 - y1
+    hx1, hy1 = int(max(0, x1 - 0.1 * w)), int(max(0, y1 - 0.06 * h))
+    hx2, hy2 = int(min(img.shape[1], x2 + 0.1 * w)), int(min(img.shape[0], y1 + 0.27 * h))
+    if hx2 - hx1 < 2 or hy2 - hy1 < 2:
+        return
+    roi = img[hy1:hy2, hx1:hx2]
+    small = cv2.resize(roi, (max(1, (hx2 - hx1) // 8), max(1, (hy2 - hy1) // 8)), interpolation=cv2.INTER_AREA)
+    img[hy1:hy2, hx1:hx2] = cv2.resize(small, (hx2 - hx1, hy2 - hy1), interpolation=cv2.INTER_NEAREST)
 
 
 def trail_end(tr: Track, t: float) -> float:
